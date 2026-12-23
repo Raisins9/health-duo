@@ -1,0 +1,37 @@
+{
+  "pages": [
+    "pages/today/index",
+    "pages/trends/index",
+    "pages/family/index",
+    "pages/profile/index"
+  ],
+  "window": {
+    "navigationStyle": "custom",
+    "navigationBarTextStyle": "@navTxtStyle",
+    "navigationBarBackgroundColor": "@navBgColor",
+    "backgroundColor": "@bgColor",
+    "backgroundTextStyle": "@bgTxtStyle"
+  },
+  "tabBar": {
+    "custom": true,
+    "color": "#74827B",
+    "selectedColor": "#287D65",
+    "backgroundColor": "@tabBgColor",
+    "list": [
+      { "pagePath": "pages/today/index", "text": "今日" },
+      { "pagePath": "pages/trends/index", "text": "趋势" },
+      { "pagePath": "pages/family/index", "text": "我们" },
+      { "pagePath": "pages/profile/index", "text": "我的" }
+    ]
+  },
+  "darkmode": true,
+  "themeLocation": "theme.json",
+  "style": "v2",
+  "sitemapLocation": "sitemap.json",
+  "lazyCodeLoading": "requiredComponents",
+  "permission": {
+    "scope.record": {
+      "desc": "用于按住说话快速记录体重、运动、饮水等健康数据"
+    }
+  }
+}

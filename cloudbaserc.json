@@ -1,0 +1,17 @@
+{
+  "envId": "{{CLOUDBASE_ENV_ID}}",
+  "version": "2.0",
+  "$schema": "https://framework-1258016615.tcloudbaseapp.com/schema/latest.json",
+  "functionRoot": "./cloudfunctions",
+  "functions": [
+    { "name": "auth", "timeout": 10, "runtime": "Nodejs18.15", "memorySize": 256, "handler": "index.main" },
+    { "name": "family", "timeout": 10, "runtime": "Nodejs18.15", "memorySize": 256, "handler": "index.main" },
+    { "name": "healthRecord", "timeout": 15, "runtime": "Nodejs18.15", "memorySize": 256, "handler": "index.main" },
+    { "name": "speechToText", "timeout": 30, "runtime": "Nodejs18.15", "memorySize": 256, "handler": "index.main" },
+    { "name": "parseHealthInput", "timeout": 15, "runtime": "Nodejs18.15", "memorySize": 256, "handler": "index.main" },
+    { "name": "recognizeImage", "timeout": 30, "runtime": "Nodejs18.15", "memorySize": 512, "handler": "index.main" },
+    { "name": "statistics", "timeout": 15, "runtime": "Nodejs18.15", "memorySize": 256, "handler": "index.main" },
+    { "name": "report", "timeout": 15, "runtime": "Nodejs18.15", "memorySize": 256, "handler": "index.main" },
+    { "name": "export", "timeout": 30, "runtime": "Nodejs18.15", "memorySize": 256, "handler": "index.main" }
+  ]
+}

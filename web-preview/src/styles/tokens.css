@@ -1,0 +1,50 @@
+:root {
+  color-scheme: light;
+  --bg-page: #F6F8F7;
+  --bg-outer: #E8ECEA;
+  --bg-card: #FFFFFF;
+  --bg-subtle: #EEF3F0;
+  --bg-nav: rgba(255, 255, 255, 0.92);
+  --color-primary: #287D65;
+  --color-primary-hover: #216B56;
+  --color-primary-soft: rgba(40, 125, 101, 0.11);
+  --color-secondary: #6388D9;
+  --color-secondary-soft: rgba(99, 136, 217, 0.12);
+  --color-accent: #E9A44C;
+  --color-accent-soft: rgba(233, 164, 76, 0.15);
+  --color-danger: #C55947;
+  --color-danger-soft: rgba(197, 89, 71, 0.12);
+  --text-primary: #182521;
+  --text-secondary: #74827B;
+  --border-hairline: rgba(24, 37, 33, 0.08);
+  --shadow-card: 0 2px 14px rgba(24, 37, 33, 0.045);
+  --shadow-mic: 0 8px 22px rgba(40, 125, 101, 0.34);
+  --shadow-sheet: 0 -10px 36px rgba(15, 21, 19, 0.16);
+  --radius-card: 20px;
+  --radius-pill: 999px;
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg-page: #0F1513;
+  --bg-outer: #080C0B;
+  --bg-card: #17201D;
+  --bg-subtle: #202B27;
+  --bg-nav: rgba(23, 32, 29, 0.94);
+  --color-primary: #3BA386;
+  --color-primary-hover: #47B596;
+  --color-primary-soft: rgba(59, 163, 134, 0.18);
+  --color-secondary: #7A9EEB;
+  --color-secondary-soft: rgba(122, 158, 235, 0.18);
+  --color-accent: #F0B462;
+  --color-accent-soft: rgba(240, 180, 98, 0.18);
+  --color-danger: #E07A68;
+  --color-danger-soft: rgba(224, 122, 104, 0.18);
+  --text-primary: #EEF3F0;
+  --text-secondary: #96A59E;
+  --border-hairline: rgba(238, 243, 240, 0.09);
+  --shadow-card: 0 4px 20px rgba(0, 0, 0, 0.28);
+  --shadow-mic: 0 8px 24px rgba(59, 163, 134, 0.35);
+  --shadow-sheet: 0 -12px 42px rgba(0, 0, 0, 0.5);
+}

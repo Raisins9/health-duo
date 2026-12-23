@@ -1,0 +1,26 @@
+<nav-header subtitle="我的" title="目标与隐私" />
+<view class="page-container" wx:if="{{user}}">
+  <view class="card">
+    <text class="section-title">{{user.avatarEmoji}} {{user.nickname}}（{{user.roleLabel}}）</text>
+    <text class="muted">AI 本月用量 {{user.aiUsedThisMonth}}/{{user.aiMonthlyQuota}} 次</text>
+    <view class="switch-row">
+      <text>开启 AI 辅助结构化解析</text>
+      <t-switch value="{{user.aiEnabled}}" bind:change="onToggleAi" />
+    </view>
+  </view>
+
+  <view class="card">
+    <text class="section-title">伴侣共享权限（7项独立开关）</text>
+    <view class="switch-row" wx:for="{{permItems}}" wx:key="key">
+      <text>{{item.label}}</text>
+      <t-switch data-key="{{item.key}}" value="{{item.enabled}}" bind:change="onTogglePerm" />
+    </view>
+  </view>
+
+  <view class="card">
+    <text class="section-title">提醒与数据主权</text>
+    <view class="act-btn" bindtap="onSubscribeReminder">开启复查提醒（未授权则走待办）</view>
+    <view class="act-btn" bindtap="onExportJson">导出 JSON 数据备份</view>
+  </view>
+</view>
+<voice-recorder-sheet />

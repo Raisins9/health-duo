@@ -1,0 +1,44 @@
+.confirm-box {
+  margin-top: 24rpx;
+  padding-top: 20rpx;
+  border-top: 1rpx solid var(--border-hairline);
+}
+.warn-bar {
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+  padding: 12rpx 20rpx;
+  border-radius: 16rpx;
+  font-size: 24rpx;
+  margin-bottom: 12rpx;
+}
+.cand-row {
+  background: var(--bg-subtle);
+  border-radius: 20rpx;
+  padding: 20rpx;
+  margin-bottom: 12rpx;
+}
+.cand-row.low-conf {
+  border: 2rpx solid var(--color-accent);
+}
+.cand-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.cand-label {
+  font-size: 24rpx;
+  color: var(--text-secondary);
+}
+.cand-val {
+  display: block;
+  font-size: 32rpx;
+  font-weight: 600;
+  margin-top: 6rpx;
+}
+.confirm-btn {
+  margin-top: 16rpx;
+  background: var(--color-primary);
+  color: #ffffff;
+  border-radius: 44rpx;
+  font-weight: 600;
+}

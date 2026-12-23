@@ -1,0 +1,6 @@
+{
+  "component": true,
+  "usingComponents": {
+    "record-confirm-card": "../record-confirm-card/index"
+  }
+}

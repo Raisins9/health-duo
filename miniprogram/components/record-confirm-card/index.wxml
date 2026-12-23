@@ -1,0 +1,19 @@
+<view class="confirm-box" wx:if="{{result}}">
+  <view class="warn-bar" wx:for="{{result.warnings}}" wx:key="*this">{{item}}</view>
+  <view class="cand-row {{item.confidence < 0.75 ? 'low-conf' : ''}}" wx:for="{{result.candidates}}" wx:key="candidateId">
+    <view class="cand-top">
+      <text class="cand-label">{{item.label}}</text>
+      <text class="pill">{{item.localDate}}</text>
+    </view>
+    <text class="cand-val" wx:if="{{!item.diff}}">{{item.displayValue}}</text>
+    <text class="cand-val" wx:if="{{item.diff}}">{{item.diff.beforeDisplay}} → {{item.diff.afterDisplay}}</text>
+    <text class="muted" wx:if="{{item.lowConfidenceReason}}">{{item.lowConfidenceReason}}</text>
+  </view>
+  <button
+    wx:if="{{result.candidates.length > 0 && !result.unauthorizedBlocked}}"
+    class="confirm-btn"
+    bindtap="onConfirmAll"
+  >
+    确认保存（{{result.candidates.length}} 项）
+  </button>
+</view>

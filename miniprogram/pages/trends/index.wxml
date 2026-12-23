@@ -1,0 +1,38 @@
+<nav-header subtitle="趋势与分析" title="看见长期变化" />
+<view class="page-container">
+  <view class="seg-row">
+    <view class="seg {{days === 7 ? 'on' : ''}}" data-days="7" bindtap="onRangeChange">7天</view>
+    <view class="seg {{days === 30 ? 'on' : ''}}" data-days="30" bindtap="onRangeChange">30天</view>
+    <view class="seg {{days === 90 ? 'on' : ''}}" data-days="90" bindtap="onRangeChange">90天</view>
+    <view class="seg {{days === 365 ? 'on' : ''}}" data-days="365" bindtap="onRangeChange">一年</view>
+  </view>
+  <view class="seg-row">
+    <view class="seg {{metric === 'weight' ? 'on' : ''}}" data-metric="weight" bindtap="onMetricChange">体重</view>
+    <view class="seg {{metric === 'steps' ? 'on' : ''}}" data-metric="steps" bindtap="onMetricChange">步数</view>
+    <view class="seg {{metric === 'sleep' ? 'on' : ''}}" data-metric="sleep" bindtap="onMetricChange">睡眠</view>
+    <view class="seg {{metric === 'active_energy' ? 'on' : ''}}" data-metric="active_energy" bindtap="onMetricChange">热量</view>
+  </view>
+
+  <view class="card" wx:if="{{series}}">
+    <text class="section-title">{{series.label}}均值：{{series.average !== null ? series.average + ' ' + series.unit : '未记录'}}</text>
+    <text class="muted">有效样本 {{series.validSamples}}/{{series.totalDays}} 天（覆盖率 {{coveragePct}}%）</text>
+    <trend-chart points="{{series.points}}" color="#287D65" height="{{190}}" showMa7="{{metric === 'weight'}}" />
+  </view>
+
+  <view class="card" wx:if="{{workMode}}">
+    <text class="section-title">居家办公 vs 办公室 vs 休息日</text>
+    <text class="tip">{{workMode.insightText}}</text>
+    <view class="wm-row" wx:for="{{workMode.groups}}" wx:key="mode">
+      <text class="wm-label">{{item.label}}（{{item.days}}天）</text>
+      <text>{{item.avgSteps !== null ? item.avgSteps + ' 步' : '未记录'}}</text>
+    </view>
+    <text class="muted">{{workMode.nonCausalNotice}}</text>
+  </view>
+
+  <view class="card" wx:if="{{weeklyReport}}">
+    <text class="section-title">本周健康总结</text>
+    <text class="tip">{{weeklyReport.summaryText}}</text>
+    <text class="muted">{{weeklyReport.gentleSuggestion}}</text>
+  </view>
+</view>
+<voice-recorder-sheet />

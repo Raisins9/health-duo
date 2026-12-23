@@ -1,0 +1,23 @@
+# 依赖与构建产物
+node_modules/
+miniprogram/miniprogram_npm/
+miniprogram/shared/
+web-preview/dist/
+dist/
+coverage/
+
+# 敏感配置与环境变量
+.env
+.env.*
+!.env.example
+project.private.config.json
+
+# 云函数打包产物按需保留或重新生成（若希望直接导入微信开发者工具，可取消下面注释或运行 npm run build:shared）
+# cloudfunctions/*/index.js
+
+# 系统与编辑器文件
+.DS_Store
+*.log
+*.swp
+.idea/
+.vscode/settings.json

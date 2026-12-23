@@ -1,0 +1,7 @@
+{
+  "usingComponents": {
+    "nav-header": "../../components/nav-header/index",
+    "trend-chart": "../../components/trend-chart/index",
+    "voice-recorder-sheet": "../../components/voice-recorder-sheet/index"
+  }
+}

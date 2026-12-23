@@ -1,0 +1,36 @@
+<nav-header subtitle="我们" title="彼此陪伴的小空间" />
+<view class="page-container">
+  <view class="card" wx:if="{{partner}}">
+    <view class="partner-head">
+      <text class="p-emoji">{{partner.avatarEmoji}}</text>
+      <view>
+        <text class="p-name">{{partner.nickname}}</text>
+        <text class="muted">授权共享 {{partner.sharedKeys.length}} 项（只读）</text>
+      </view>
+    </view>
+    <view class="p-grid">
+      <view class="p-cell"><text class="muted">步数</text><text class="val">{{partner.steps !== null ? partner.steps : '私密'}}</text></view>
+      <view class="p-cell"><text class="muted">锻炼</text><text class="val">{{partner.exerciseMinutes !== null ? partner.exerciseMinutes + '分' : '私密'}}</text></view>
+      <view class="p-cell"><text class="muted">体重</text><text class="val">{{partner.weightKg !== null ? partner.weightKg + 'kg' : '私密'}}</text></view>
+    </view>
+    <view class="enc-row">
+      <view class="enc-btn" data-text="晚饭后一起散步呀" bindtap="onSendEncourage">晚饭后一起散步</view>
+      <view class="enc-btn" data-text="今天喝水不错哦" bindtap="onSendEncourage">提醒喝口水</view>
+    </view>
+  </view>
+
+  <view class="card" wx:if="{{!partner}}">
+    <text class="p-name">尚未绑定伴侣</text>
+    <button bindtap="onCreateInvite">生成15分钟一次性邀请码</button>
+    <text wx:if="{{inviteCode}}">邀请码：{{inviteCode}}</text>
+  </view>
+
+  <view class="card" wx:if="{{family}}">
+    <text class="section-title">温和共同挑战（不做体重排名）</text>
+    <view class="ch-item" wx:for="{{family.challenges}}" wx:key="challengeId">
+      <text class="ch-title">{{item.title}}</text>
+      <text class="muted">我 {{item.progressSelf}}/{{item.targetValue}} {{item.unit}} · 伴侣 {{item.progressPartner}}/{{item.targetValue}} {{item.unit}}</text>
+    </view>
+  </view>
+</view>
+<voice-recorder-sheet />

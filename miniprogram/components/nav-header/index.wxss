@@ -1,0 +1,22 @@
+.nav-wrap {
+  padding-left: 32rpx;
+  padding-bottom: 16rpx;
+}
+.nav-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.nav-texts {
+  display: flex;
+  flex-direction: column;
+}
+.nav-sub {
+  font-size: 22rpx;
+  color: var(--text-secondary);
+}
+.nav-title {
+  font-size: 38rpx;
+  font-weight: 600;
+  color: var(--text-primary);
+}

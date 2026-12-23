@@ -1,0 +1,7 @@
+{
+  "usingComponents": {
+    "nav-header": "../../components/nav-header/index",
+    "voice-recorder-sheet": "../../components/voice-recorder-sheet/index",
+    "t-switch": "tdesign-miniprogram/switch/switch"
+  }
+}

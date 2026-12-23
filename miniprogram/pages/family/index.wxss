@@ -1,0 +1,11 @@
+.partner-head { display: flex; align-items: center; gap: 20rpx; margin-bottom: 20rpx; }
+.p-emoji { font-size: 56rpx; }
+.p-name { display: block; font-size: 32rpx; font-weight: 600; }
+.p-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12rpx; margin-bottom: 20rpx; }
+.p-cell { background: var(--bg-subtle); border-radius: 20rpx; padding: 16rpx; text-align: center; }
+.val { display: block; font-size: 28rpx; font-weight: 600; margin-top: 4rpx; }
+.enc-row { display: flex; gap: 12rpx; }
+.enc-btn { flex: 1; text-align: center; padding: 16rpx; border-radius: 24rpx; background: var(--color-primary-soft); color: var(--color-primary); font-size: 24rpx; font-weight: 500; }
+.section-title { display: block; font-size: 28rpx; font-weight: 600; margin-bottom: 12rpx; }
+.ch-item { padding: 14rpx 0; border-bottom: 1rpx solid var(--border-hairline); }
+.ch-title { display: block; font-weight: 500; }

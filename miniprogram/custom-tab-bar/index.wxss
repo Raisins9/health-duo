@@ -1,0 +1,65 @@
+.tab-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 112rpx;
+  padding-bottom: env(safe-area-inset-bottom);
+  background: var(--bg-card, #ffffff);
+  border-top: 1rpx solid var(--border-hairline, rgba(24, 37, 33, 0.08));
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  z-index: 900;
+}
+
+.tab-item {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-secondary, #74827b);
+  font-size: 20rpx;
+  height: 100%;
+}
+
+.tab-item.active {
+  color: var(--color-primary, #287d65);
+  font-weight: 600;
+}
+
+.tab-icon {
+  font-size: 36rpx;
+  line-height: 1.1;
+  margin-bottom: 4rpx;
+}
+
+.mic-slot {
+  width: 140rpx;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+
+.mic-btn {
+  width: 108rpx;
+  height: 108rpx;
+  border-radius: 54rpx;
+  background: var(--color-primary, #287d65);
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: -36rpx;
+  box-shadow: 0 12rpx 28rpx rgba(40, 125, 101, 0.34);
+  transition: transform 0.15s ease;
+}
+
+.mic-btn-hover {
+  transform: scale(0.94);
+}
+
+.mic-glyph {
+  font-size: 44rpx;
+}

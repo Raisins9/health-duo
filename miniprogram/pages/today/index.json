@@ -1,0 +1,9 @@
+{
+  "usingComponents": {
+    "nav-header": "../../components/nav-header/index",
+    "activity-rings": "../../components/activity-rings/index",
+    "trend-chart": "../../components/trend-chart/index",
+    "voice-recorder-sheet": "../../components/voice-recorder-sheet/index",
+    "image-import-sheet": "../../components/image-import-sheet/index"
+  }
+}

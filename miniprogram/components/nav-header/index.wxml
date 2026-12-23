@@ -1,0 +1,9 @@
+<view class="nav-wrap" style="padding-top: {{statusBarHeight}}px;">
+  <view class="nav-inner" style="height: {{navBarHeight}}px; padding-right: {{rightPadding}}px;">
+    <view class="nav-texts">
+      <text class="nav-sub" wx:if="{{subtitle}}">{{subtitle}}</text>
+      <text class="nav-title">{{title}}</text>
+    </view>
+    <slot></slot>
+  </view>
+</view>

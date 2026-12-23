@@ -1,0 +1,1 @@
+<canvas id="ringsCanvas" type="2d" style="width: {{size}}px; height: {{size}}px;"></canvas>

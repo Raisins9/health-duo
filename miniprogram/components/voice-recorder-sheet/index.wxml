@@ -1,0 +1,39 @@
+<view wx:if="{{open}}" class="mask" bindtap="onClose">
+  <view class="sheet" catchtap="">
+    <view class="sheet-head">
+      <text class="sheet-title">语音 / 文字智能记录</text>
+      <text class="sheet-close" bindtap="onClose">关闭</text>
+    </view>
+
+    <textarea
+      class="text-box"
+      placeholder="可以直接说或输入：例如“今天走了八千三百步，喝水两升”"
+      value="{{inputText}}"
+      bindinput="onTextInput"
+    />
+
+    <view class="chip-row">
+      <view wx:for="{{examples}}" wx:key="*this" class="chip" data-text="{{item}}" bindtap="onUseExample">{{item}}</view>
+    </view>
+
+    <view class="voice-controls">
+      <view
+        class="record-pill {{recording ? (cancelReady ? 'cancel' : 'recording') : ''}}"
+        bindtouchstart="onTouchStart"
+        bindtouchmove="onTouchMove"
+        bindtouchend="onTouchEnd"
+      >
+        <text wx:if="{{recording}}">● 录音中 {{durationSec}}s</text>
+        <text wx:else>🎙 按住说话</text>
+      </view>
+      <button class="parse-btn" bindtap="onParseText">解析预览</button>
+    </view>
+    <text class="muted tip-line">{{statusTip}}</text>
+
+    <record-confirm-card
+      wx:if="{{parseResult}}"
+      result="{{parseResult}}"
+      bind:saved="onConfirmed"
+    />
+  </view>
+</view>

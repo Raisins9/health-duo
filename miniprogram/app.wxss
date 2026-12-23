@@ -1,0 +1,88 @@
+/* 两人好（Health Duo）设计系统全局样式与浅色/深色模式 Token */
+page {
+  --bg-page: #F6F8F7;
+  --bg-card: #FFFFFF;
+  --bg-subtle: #EEF3F0;
+  --color-primary: #287D65;
+  --color-primary-soft: rgba(40, 125, 101, 0.12);
+  --color-secondary: #6388D9;
+  --color-secondary-soft: rgba(99, 136, 217, 0.12);
+  --color-accent: #E9A44C;
+  --color-accent-soft: rgba(233, 164, 76, 0.15);
+  --text-primary: #182521;
+  --text-secondary: #74827B;
+  --border-hairline: rgba(24, 37, 33, 0.07);
+  --shadow-card: 0 4rpx 20rpx rgba(24, 37, 33, 0.04);
+
+  background-color: var(--bg-page);
+  color: var(--text-primary);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-size: 28rpx;
+  line-height: 1.5;
+  box-sizing: border-box;
+}
+
+@media (prefers-color-scheme: dark) {
+  page {
+    --bg-page: #0F1513;
+    --bg-card: #17201D;
+    --bg-subtle: #202B27;
+    --color-primary: #3BA386;
+    --color-primary-soft: rgba(59, 163, 134, 0.18);
+    --color-secondary: #7A9EEB;
+    --color-secondary-soft: rgba(122, 158, 235, 0.18);
+    --color-accent: #F0B462;
+    --color-accent-soft: rgba(240, 180, 98, 0.18);
+    --text-primary: #EEF3F0;
+    --text-secondary: #96A59E;
+    --border-hairline: rgba(238, 243, 240, 0.09);
+    --shadow-card: 0 6rpx 24rpx rgba(0, 0, 0, 0.25);
+  }
+}
+
+.page-container {
+  padding: 0 32rpx calc(190rpx + env(safe-area-inset-bottom));
+  box-sizing: border-box;
+}
+
+.card {
+  background-color: var(--bg-card);
+  border-radius: 32rpx;
+  padding: 32rpx;
+  margin-bottom: 24rpx;
+  box-shadow: var(--shadow-card);
+  border: 1rpx solid var(--border-hairline);
+}
+
+.big-num {
+  font-size: 68rpx;
+  font-weight: 600;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -1rpx;
+}
+
+.muted {
+  color: var(--text-secondary);
+  font-size: 24rpx;
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 8rpx 20rpx;
+  border-radius: 999rpx;
+  font-size: 22rpx;
+  background-color: var(--bg-subtle);
+  color: var(--text-secondary);
+}
+
+.pill-primary {
+  background-color: var(--color-primary-soft);
+  color: var(--color-primary);
+}
+
+.pill-accent {
+  background-color: var(--color-accent-soft);
+  color: var(--color-accent);
+}

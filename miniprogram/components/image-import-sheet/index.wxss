@@ -1,0 +1,10 @@
+.mask { position: fixed; inset: 0; background: rgba(15,21,19,0.45); z-index: 1000; display: flex; align-items: flex-end; }
+.sheet { width: 100%; background: var(--bg-card); border-radius: 40rpx 40rpx 0 0; padding: 32rpx 32rpx calc(48rpx + env(safe-area-inset-bottom)); }
+.sheet-head { display: flex; justify-content: space-between; margin-bottom: 16rpx; }
+.sheet-title { font-size: 32rpx; font-weight: 600; }
+.pick-btn { margin-top: 24rpx; background: var(--color-primary); color: #fff; border-radius: 44rpx; }
+.result-area { margin-top: 20rpx; }
+.acc-row { display: flex; justify-content: space-between; padding: 16rpx; background: var(--bg-subtle); border-radius: 16rpx; margin-bottom: 10rpx; }
+.strong { font-weight: 600; }
+.ign-row { padding: 10rpx 16rpx; }
+.save-btn { margin-top: 16rpx; background: var(--color-primary); color: #fff; border-radius: 44rpx; }

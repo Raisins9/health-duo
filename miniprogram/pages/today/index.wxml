@@ -1,0 +1,83 @@
+<nav-header subtitle="{{dateHeader}}" title="{{greeting}}">
+  <view class="avatars" wx:if="{{user}}">
+    <view class="avatar">{{user.avatarEmoji}}</view>
+    <view class="avatar partner-avatar" wx:if="{{partner}}">{{partner.avatarEmoji}}</view>
+  </view>
+</nav-header>
+
+<view class="page-container" wx:if="{{summary}}">
+  <view class="status-row">
+    <text class="pill pill-primary">{{workModeLabel}}</text>
+    <text class="pill" wx:if="{{partner}}">与{{partner.nickname}}共享 {{partner.sharedKeys.length}} 项</text>
+    <text class="pill pill-accent" wx:if="{{canUndo}}" bindtap="onUndo">撤销上一步</text>
+  </view>
+
+  <view class="card hero-card">
+    <view class="hero-top">
+      <view>
+        <text class="muted">今日体重</text>
+        <view class="big-num">{{summary.weightKg !== null ? summary.weightKg : '未记录'}}<text class="unit" wx:if="{{summary.weightKg !== null}}"> kg</text></view>
+      </view>
+      <view class="hero-meta">
+        <text class="muted">7日均值 {{summary.weight7DayAvgKg !== null ? summary.weight7DayAvgKg + ' kg' : '未记录'}}</text>
+        <text class="muted">距阶段目标 {{summary.weightToStageGoalKg !== null ? summary.weightToStageGoalKg + ' kg' : '未记录'}}</text>
+      </view>
+    </view>
+  </view>
+
+  <view class="card rings-card">
+    <activity-rings
+      activityRatio="{{summary.rings.activityRatio !== null ? summary.rings.activityRatio : -1}}"
+      exerciseRatio="{{summary.rings.exerciseRatio !== null ? summary.rings.exerciseRatio : -1}}"
+      waterRatio="{{summary.rings.waterRatio !== null ? summary.rings.waterRatio : -1}}"
+      size="{{136}}"
+    />
+    <view class="ring-legend">
+      <view class="legend-item">
+        <text class="dot" style="background:#287D65;"></text>
+        <text>步数 {{summary.steps !== null ? summary.steps : '未记录'}}</text>
+      </view>
+      <view class="legend-item">
+        <text class="dot" style="background:#E9A44C;"></text>
+        <text>锻炼 {{summary.exerciseMinutes !== null ? summary.exerciseMinutes + '分' : '未记录'}}</text>
+      </view>
+      <view class="legend-item">
+        <text class="dot" style="background:#6388D9;"></text>
+        <text>饮水 {{summary.waterMl !== null ? summary.waterMl + 'ml' : '未记录'}}</text>
+      </view>
+      <view class="muted">热量 {{summary.activeEnergyKcal !== null ? summary.activeEnergyKcal + ' kcal' : '未记录'}} · 睡眠 {{sleepDisplay}}</view>
+    </view>
+  </view>
+
+  <view class="quick-grid">
+    <view class="quick-btn" bindtap="onOpenVoice">记录体重</view>
+    <view class="quick-btn" data-ml="250" bindtap="onQuickWater">+250ml 水</view>
+    <view class="quick-btn" data-ml="500" bindtap="onQuickWater">+500ml 水</view>
+    <view class="quick-btn" bindtap="onOpenVoice">记运动/饮食</view>
+    <view class="quick-btn" bindtap="onOpenImage">上传截图</view>
+    <view class="quick-btn" data-mode="wfh" bindtap="onSetWorkMode">居家办公</view>
+    <view class="quick-btn" data-mode="office" bindtap="onSetWorkMode">办公室</view>
+    <view class="quick-btn" data-mode="rest" bindtap="onSetWorkMode">休息日</view>
+  </view>
+
+  <view class="card">
+    <text class="section-title">今日温和建议</text>
+    <view class="tip-item" wx:for="{{summary.suggestions}}" wx:key="*this">{{item}}</view>
+  </view>
+
+  <view class="card">
+    <text class="section-title">近7天体重趋势</text>
+    <trend-chart points="{{weight7Points}}" color="#287D65" height="{{120}}" showMa7="{{true}}" />
+  </view>
+
+  <view class="card">
+    <text class="section-title">今日已完成记录（{{summary.records.length}}）</text>
+    <view class="rec-row" wx:for="{{summary.records}}" wx:key="recordId">
+      <text class="muted">{{item.localDate}}</text>
+      <text class="rec-val">{{item.displayValue || item.value}}</text>
+    </view>
+  </view>
+</view>
+
+<voice-recorder-sheet />
+<image-import-sheet />
