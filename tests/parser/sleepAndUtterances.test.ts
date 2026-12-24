@@ -74,6 +74,30 @@ describe('Rule-based natural language extraction (MVP lifestyle metrics)', () =>
     expect(qianwan.candidates[0].localDate).toBe('2026-12-22');
   });
 
+  it('parses all 3 home-page quick keyboard-voice examples accurately', () => {
+    // Example 1: 昨晚十一点睡七点起
+    const ex1 = parseHealthInputRuleBased('昨晚十一点睡七点起', { referenceDate: ref });
+    expect(ex1.candidates).toHaveLength(1);
+    expect(ex1.candidates[0].metricType).toBe('sleep');
+    expect((ex1.candidates[0].value as SleepValue).bedTime).toBe('23:00');
+    expect((ex1.candidates[0].value as SleepValue).wakeTime).toBe('07:00');
+    expect((ex1.candidates[0].value as SleepValue).durationMinutes).toBe(480);
+    expect(ex1.candidates[0].localDate).toBe('2026-12-23');
+
+    // Example 2: 体重95.8公斤喝水500毫升
+    const ex2 = parseHealthInputRuleBased('体重95.8公斤喝水500毫升', { referenceDate: ref });
+    expect(ex2.candidates.find((c) => c.metricType === 'weight')?.value).toBe(95.8);
+    expect(ex2.candidates.find((c) => c.metricType === 'water')?.value).toBe(500);
+    expect(ex2.candidates.find((c) => c.metricType === 'water')?.entryMode).toBe('incremental');
+
+    // Example 3: 跑步30分钟
+    const ex3 = parseHealthInputRuleBased('跑步30分钟', { referenceDate: ref });
+    expect(ex3.candidates).toHaveLength(1);
+    expect(ex3.candidates[0].metricType).toBe('cardio_training');
+    expect((ex3.candidates[0].value as WorkoutValue).activityName).toBe('跑步');
+    expect((ex3.candidates[0].value as WorkoutValue).durationMinutes).toBe(30);
+  });
+
   it('splits breakfast, lunch, and dinner cleanly as plain text items without calorie estimation or 中午 false positives', () => {
     const res = parseHealthInputRuleBased(
       '今天早饭两个鸡蛋，一杯牛奶，中午吃了猪脚饭，晚饭轻食沙拉',

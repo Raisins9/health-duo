@@ -2,27 +2,33 @@ import { describe, expect, it, vi } from 'vitest';
 import { MockBackendEngine } from '@shared/mock/mockBackendEngine';
 import { DEMO_USER_LIN_ID, DEMO_USER_SU_ID } from '@shared/mock/seed90Days';
 import { parseHealthInputRuleBased } from '@shared/parser/ruleParser';
-import { TextFallbackSpeechProvider, WechatSISpeechProvider, createSpeechProvider } from '../../miniprogram/services/speechProvider';
+import {
+  KEYBOARD_VOICE_TIP,
+  TextFallbackSpeechProvider,
+  WechatSISpeechProvider,
+  createSpeechProvider,
+} from '../../miniprogram/services/speechProvider';
 import { CLOUD_ENV_ID, ENABLE_DEV_MOCK, apiClient } from '../../miniprogram/services/apiClient';
 import { derivePublicUserId } from '@shared/utils/idempotency';
 
 describe('Resilience: WechatSI + text fallback, offline queue, production apiClient defaults, export/import/delete', () => {
-  it('falls back cleanly to text input when WechatSI plugin is unavailable (no Tencent ASR required)', () => {
+  it('guides users calmly to phone keyboard voice input when WechatSI plugin is unavailable (no error, no Tencent ASR)', () => {
     const provider = createSpeechProvider();
-    expect(provider.name).toBe('text_fallback');
+    expect(provider.name).toBe('keyboard_voice_fallback');
     expect(provider.isAvailable()).toBe(false);
 
     const onError = vi.fn();
     expect(() => provider.start({ onError })).not.toThrow();
     expect(onError).toHaveBeenCalledTimes(1);
     expect(onError.mock.calls[0][1]).toBe(false);
-    expect(onError.mock.calls[0][0]).toContain('文字');
+    expect(onError.mock.calls[0][0]).toBe(KEYBOARD_VOICE_TIP);
+    expect(onError.mock.calls[0][0]).toContain('微信键盘');
 
     const textOnly = new TextFallbackSpeechProvider();
     expect(textOnly.isAvailable()).toBe(false);
   });
 
-  it('uses WechatSI plugin automatically when requirePlugin("WechatSI") is available and handles permission denial', () => {
+  it('uses WechatSI plugin automatically when requirePlugin("WechatSI") is available and guides keyboard voice on permission denial', () => {
     const originalRequirePlugin = (globalThis as Record<string, unknown>).requirePlugin;
     const mockManager: Record<string, any> = {
       start: vi.fn(),
@@ -39,7 +45,7 @@ describe('Resilience: WechatSI + text fallback, offline queue, production apiCli
       expect(mockManager.start).toHaveBeenCalledWith({ lang: 'zh_CN', duration: 60000 });
       // Simulate permission denied error from plugin
       mockManager.onError({ retcode: -30001, msg: 'auth denied' });
-      expect(onError).toHaveBeenCalledWith(expect.stringContaining('麦克风权限'), true);
+      expect(onError).toHaveBeenCalledWith(expect.stringContaining('手机键盘自带语音'), true);
     } finally {
       if (originalRequirePlugin === undefined) {
         delete (globalThis as Record<string, unknown>).requirePlugin;

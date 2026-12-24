@@ -1,13 +1,14 @@
 <view wx:if="{{open}}" class="mask" bindtap="onClose">
   <view class="sheet" catchtap="noop">
     <view class="sheet-head">
-      <text class="sheet-title">语音 / 文字快捷记录</text>
+      <text class="sheet-title">一句话快捷记录</text>
       <text class="sheet-close" bindtap="onClose">关闭</text>
     </view>
 
     <textarea
       class="text-box"
-      placeholder="可以直接说或输入：例如“今天走了八千三百步，喝水两升”"
+      focus="{{open && !speechAvailable}}"
+      placeholder="点开直接用手机键盘语音说话（微信键盘/搜狗/讯飞），如：体重95.8公斤喝水500毫升"
       value="{{inputText}}"
       bindinput="onTextInput"
     />
@@ -26,7 +27,7 @@
         bindtouchcancel="onTouchCancel"
       >
         <text wx:if="{{recording}}">● 录音中 {{durationSec}}s</text>
-        <text wx:else>🎙 按住说话</text>
+        <text wx:else>🎙 按住说话（同声传译）</text>
       </view>
       <button class="parse-btn" style="{{speechAvailable ? '' : 'flex:1;'}}" bindtap="onParseText">解析预览</button>
     </view>

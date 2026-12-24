@@ -19,6 +19,51 @@
     <text class="pill pill-accent" wx:if="{{canUndo}}" bindtap="onUndo">撤销上一步</text>
   </view>
 
+  <!-- 醒目的一句话快速记录卡（主推手机键盘自带语音 + 规则解析 + 可选 WechatSI 增强） -->
+  <view class="card quick-voice-card">
+    <view class="qv-head">
+      <text class="section-title qv-title">一句话快速记录</text>
+      <text class="pill pill-primary">支持手机键盘语音</text>
+    </view>
+    <text class="muted qv-hint">点开输入框，直接用手机键盘自带语音说话（微信键盘 / 搜狗 / 讯飞输入法），一句话自动识别多项数据</text>
+
+    <view class="qv-input-row">
+      <input
+        class="qv-input"
+        placeholder="试试说：体重95.8公斤喝水500毫升"
+        value="{{quickText}}"
+        confirm-type="done"
+        bindinput="onQuickInput"
+        bindconfirm="onQuickParse"
+      />
+      <view class="qv-submit" bindtap="onQuickParse">{{quickParsing ? '解析中' : '解析'}}</view>
+    </view>
+
+    <view class="qv-examples">
+      <view
+        class="qv-chip"
+        wx:for="{{quickExamples}}"
+        wx:key="*this"
+        data-text="{{item}}"
+        bindtap="onTapQuickExample"
+      >
+        {{item}}
+      </view>
+    </view>
+
+    <view class="qv-footer-row">
+      <text class="muted" wx:if="{{quickTip}}">{{quickTip}}</text>
+      <text class="qv-si-link" wx:if="{{speechAvailable}}" bindtap="onOpenVoice">🎙 也可使用微信同声传译按住说话</text>
+      <text class="muted qv-clear" wx:if="{{quickText || quickParseResult}}" bindtap="onClearQuickInput">清空</text>
+    </view>
+
+    <record-confirm-card
+      wx:if="{{quickParseResult}}"
+      result="{{quickParseResult}}"
+      bind:saved="onQuickSaved"
+    />
+  </view>
+
   <view class="card hero-card">
     <view class="hero-top">
       <view>

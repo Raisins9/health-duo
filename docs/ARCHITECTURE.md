@@ -31,10 +31,10 @@
 
 ## 2. 关键技术设计
 
-1. **语音与文字解析（零付费 API）**：
-   - `WechatSISpeechProvider`：优先动态调用微信免费「同声传译」插件（`requirePlugin('WechatSI')`）。
-   - `TextFallbackSpeechProvider`：插件未开通或无录音权限时无缝降级纯文字输入，不依赖腾讯云付费 ASR。
-   - `parseHealthInput`：纯规则解析（`parseHealthInputRuleBased`），零外部大模型调用与延迟。
+1. **零成本语音与文字解析（键盘语音兜底 + WechatSI 可选增强）**：
+   - **默认主入口（键盘语音兜底）**：首页醒目一句话输入框与底部抽屉默认引导使用手机键盘自带语音输入（微信键盘/搜狗/讯飞输入法），零插件依赖、零费用、免麦克风授权弹窗。
+   - **可选增强（`WechatSISpeechProvider`）**：动态检测微信免费「同声传译」插件（`requirePlugin('WechatSI')`），开通后自动展示按住说话按钮；未开通时 `TextFallbackSpeechProvider` 静默隐藏录音按钮并引导使用键盘语音，不报错、不依赖腾讯云付费 ASR。
+   - **`parseHealthInput`**：纯规则解析（`parseHealthInputRuleBased`），零外部大模型调用与延迟。
 2. **数据隔离与事务一致性**：
    - 全部集合设为 `ADMINONLY`，仅通过云函数按 `wxContext.OPENID` 鉴权访问；响应统一映射为不可逆公共 `userId`（`usr_<hash>`）。
    - `healthRecord`、`family`、`export` 事务全部基于确定性 `_id` + `tx.collection(...).doc(id)` 实现，严格兼容真实 CloudBase 事务 API。

@@ -13,9 +13,12 @@ export interface ISpeechProvider {
   cancel(): void;
 }
 
+export const KEYBOARD_VOICE_TIP =
+  '点开输入框即可使用手机键盘自带语音说话（微信键盘 / 搜狗 / 讯飞输入法），零成本即刻记录';
+
 /**
- * 1. 优先使用微信官方免费「同声传译」插件（WechatSI）。
- * 运行时动态检测 requirePlugin，避免未开通插件时在编译阶段阻断构建。
+ * 1. 可选增强：微信官方免费「同声传译」插件（WechatSI）。
+ * 运行时动态检测 requirePlugin，未开通插件时静默回退至键盘语音引导，不报错、不阻断编译。
  */
 export class WechatSISpeechProvider implements ISpeechProvider {
   readonly name = 'wechat_si';
@@ -42,7 +45,7 @@ export class WechatSISpeechProvider implements ISpeechProvider {
 
   start(callbacks: SpeechCallbacks): void {
     if (!this.manager) {
-      callbacks.onError?.('当前环境未启用微信同声传译插件，请直接使用文字输入', false);
+      callbacks.onError?.(KEYBOARD_VOICE_TIP, false);
       return;
     }
     this.canceled = false;
@@ -56,7 +59,9 @@ export class WechatSISpeechProvider implements ISpeechProvider {
     this.manager.onError = (res: { retcode?: number; msg?: string }) => {
       const denied = String(res.msg ?? '').includes('auth') || res.retcode === -30001;
       callbacks.onError?.(
-        denied ? '未获得麦克风权限，可在设置中开启或直接使用文字输入' : res.msg ?? '语音识别失败，已切换为文字输入',
+        denied
+          ? '未获得小程序麦克风权限，可直接点输入框用手机键盘自带语音说话（微信键盘/搜狗/讯飞）'
+          : '语音识别暂未成功，请直接用手机键盘语音或文字输入',
         denied,
       );
     };
@@ -74,17 +79,18 @@ export class WechatSISpeechProvider implements ISpeechProvider {
 }
 
 /**
- * 2. 零成本文字兜底（当 WechatSI 插件尚未在微信公众平台开通时自动启用，不依赖腾讯云 ASR 密钥）。
+ * 2. 默认兜底（零成本、免配置）：引导用户直接使用手机键盘自带语音输入（微信键盘/搜狗/讯飞）或文字输入。
  */
 export class TextFallbackSpeechProvider implements ISpeechProvider {
-  readonly name = 'text_fallback';
+  readonly name = 'keyboard_voice_fallback';
 
   isAvailable(): boolean {
     return false;
   }
 
   start(callbacks: SpeechCallbacks): void {
-    callbacks.onError?.('当前未启用微信同声传译插件，请直接输入文字记录', false);
+    // 不视作异常，温和引导使用手机键盘自带语音输入
+    callbacks.onError?.(KEYBOARD_VOICE_TIP, false);
   }
 
   stop(): void {}

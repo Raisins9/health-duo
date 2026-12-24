@@ -1,5 +1,5 @@
 import { apiClient } from '../../services/apiClient';
-import { createSpeechProvider, type ISpeechProvider } from '../../services/speechProvider';
+import { KEYBOARD_VOICE_TIP, createSpeechProvider, type ISpeechProvider } from '../../services/speechProvider';
 import { appStore } from '../../stores/appStore';
 import type { ParseHealthResult } from '../../shared/schema/types';
 
@@ -14,13 +14,13 @@ Component({
     cancelReady: false,
     durationSec: 0,
     inputText: '',
-    statusTip: '按住说话 · 松开结束 · 上滑取消，或直接输入文字',
+    statusTip: KEYBOARD_VOICE_TIP,
     parseResult: null as ParseHealthResult | null,
     examples: [
-      '今天体重九十六点三公斤',
+      '昨晚十一点睡七点起',
+      '体重95.8公斤喝水500毫升',
+      '跑步30分钟',
       '今天走了八千三百步，喝水两升',
-      '今天练背四十五分钟，椭圆机二十分钟',
-      '昨晚十一点睡的，早上七点起床',
     ],
   },
   lifetimes: {
@@ -31,8 +31,8 @@ Component({
       this.setData({
         speechAvailable,
         statusTip: speechAvailable
-          ? '按住说话（微信同声传译）· 松开结束 · 上滑取消，或直接输入文字'
-          : '可直接输入文字或点击示例快速记录（开通微信同声传译插件后自动支持语音）',
+          ? '按住下方按钮说话（微信同声传译），或直接点输入框用手机键盘自带语音'
+          : KEYBOARD_VOICE_TIP,
       });
       (this as any)._unsub = appStore.subscribe(() => {
         if (this.data.open !== appStore.voiceSheetOpen) {
@@ -64,7 +64,10 @@ Component({
       this.onParseText('text_rule');
     },
     onTouchStart(e: WechatMiniprogram.TouchEvent) {
-      if (!this.data.speechAvailable) return;
+      if (!this.data.speechAvailable) {
+        this.setData({ statusTip: KEYBOARD_VOICE_TIP });
+        return;
+      }
       (this as any)._startY = e.touches?.[0]?.clientY ?? 0;
       this.startRecording();
     },
@@ -96,7 +99,7 @@ Component({
       const speech = (this as any)._speech as ISpeechProvider;
       clearInterval((this as any)._timer);
       speech.cancel();
-      this.setData({ recording: false, cancelReady: false, durationSec: 0, statusTip: '录音已中断，请重试或直接输入文字' });
+      this.setData({ recording: false, cancelReady: false, durationSec: 0, statusTip: '录音已中断，请重试或直接用手机键盘语音输入' });
     },
     startRecording() {
       const speech = (this as any)._speech as ISpeechProvider;
@@ -121,10 +124,10 @@ Component({
           this.setData({ recording: false, cancelReady: false, statusTip: reason });
           if (permissionDenied) {
             wx.showModal({
-              title: '需要麦克风权限',
-              content: '开启麦克风权限后可语音记录日常习惯，也可以直接输入文字记录。',
+              title: '未开启小程序麦克风',
+              content: '可以直接点输入框使用手机键盘自带语音说话（微信键盘/搜狗/讯飞），也可前往设置开启麦克风权限。',
               confirmText: '去设置',
-              cancelText: '用文字输入',
+              cancelText: '用键盘语音',
               success: (m) => {
                 if (m.confirm) wx.openSetting({});
               },

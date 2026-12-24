@@ -1,4 +1,5 @@
 import { apiClient } from '../../services/apiClient';
+import { createSpeechProvider } from '../../services/speechProvider';
 import { appStore } from '../../stores/appStore';
 import {
   DEFAULT_TIMEZONE,
@@ -10,7 +11,20 @@ import {
 } from '../../shared/utils/time';
 import { WORK_MODE_LABELS } from '../../shared/schema/jsonSchema';
 import { formatMinutesAsHourMin } from '../../shared/parser/unitConverter';
-import type { DailySummary, PartnerSnapshot, TrendDataPoint, UserProfile, WorkMode } from '../../shared/schema/types';
+import type {
+  DailySummary,
+  ParseHealthResult,
+  PartnerSnapshot,
+  TrendDataPoint,
+  UserProfile,
+  WorkMode,
+} from '../../shared/schema/types';
+
+const QUICK_INPUT_EXAMPLES = [
+  '昨晚十一点睡七点起',
+  '体重95.8公斤喝水500毫升',
+  '跑步30分钟',
+];
 
 Page({
   data: {
@@ -27,6 +41,12 @@ Page({
     weight7Points: [] as TrendDataPoint[],
     steps7Points: [] as TrendDataPoint[],
     canUndo: false,
+    speechAvailable: false,
+    quickText: '',
+    quickParsing: false,
+    quickTip: '',
+    quickParseResult: null as ParseHealthResult | null,
+    quickExamples: QUICK_INPUT_EXAMPLES,
   },
   onShow() {
     if (typeof this.getTabBar === 'function' && this.getTabBar()) {
@@ -35,6 +55,8 @@ Page({
     this.refresh();
   },
   onLoad() {
+    const speechAvailable = createSpeechProvider().isAvailable();
+    this.setData({ speechAvailable });
     (this as any)._unsub = appStore.subscribe(() => {
       this.setData({ canUndo: appStore.lastActionCanUndo });
       if (!appStore.voiceSheetOpen) {
@@ -96,6 +118,43 @@ Page({
         configError: err?.message ?? '加载今日数据失败，请检查网络连接或云开发配置',
       });
     }
+  },
+  onQuickInput(e: WechatMiniprogram.Input) {
+    this.setData({ quickText: e.detail.value, quickTip: '' });
+  },
+  onTapQuickExample(e: WechatMiniprogram.TouchEvent) {
+    const txt = e.currentTarget.dataset.text as string;
+    if (!txt) return;
+    this.setData({ quickText: txt, quickTip: '' }, () => {
+      this.onQuickParse();
+    });
+  },
+  onClearQuickInput() {
+    this.setData({ quickText: '', quickParseResult: null, quickTip: '' });
+  },
+  async onQuickParse() {
+    const text = this.data.quickText.trim();
+    if (!text || this.data.quickParsing) return;
+    this.setData({ quickParsing: true, quickTip: '' });
+    try {
+      const result = await apiClient.parseInput(text, 'text_rule');
+      this.setData({
+        quickParsing: false,
+        quickParseResult: result,
+        quickTip: '',
+      });
+    } catch (err: any) {
+      this.setData({
+        quickParsing: false,
+        quickTip: err?.message ?? '解析失败，请稍后重试',
+      });
+    }
+  },
+  async onQuickSaved() {
+    this.setData({ quickText: '', quickParseResult: null, quickTip: '' });
+    appStore.markUndoAvailable(true);
+    wx.showToast({ title: '已确认保存', icon: 'success' });
+    await this.refresh();
   },
   async onQuickWater(e: WechatMiniprogram.TouchEvent) {
     const ml = Number(e.currentTarget.dataset.ml);

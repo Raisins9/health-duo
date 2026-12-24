@@ -94,15 +94,15 @@ function showToast(message: string, canUndo = false): void {
 }
 
 const VOICE_EXAMPLES = [
-  '今天体重九十六点三公斤',
+  '昨晚十一点睡七点起',
+  '体重95.8公斤喝水500毫升',
+  '跑步30分钟',
   '今天走了八千三百步，喝水两升',
   '今天练背四十五分钟，椭圆机二十分钟',
-  '昨晚十一点睡的，早上七点起床',
   '今天早饭两个鸡蛋，一杯牛奶，中午吃了猪脚饭，晚饭轻食沙拉',
   '刚刚又喝了500毫升水',
   '体重刚刚说错了，是95.8',
   '昨天体重是192斤',
-  '今天没戴手表',
   '帮老婆把体重改成55公斤',
 ];
 
@@ -196,6 +196,24 @@ function renderTodayPage(): string {
         ${partner ? `<span class="pill">与${esc(partner.nickname)}共享 ${partner.sharedKeys.length}/6 项</span>` : `<span class="pill">未绑定伴侣 · 默认私密</span>`}
         ${undoEntry ? `<button class="pill pill-accent" id="btn-inline-undo">↶ 撤销：${esc(undoEntry.label)}</button>` : ''}
       </div>
+
+      <!-- Prominent One-Sentence Quick Input Card -->
+      <section class="card" aria-label="一句话快速记录" style="border:1.5px solid var(--color-primary-soft);">
+        <div class="card-head">
+          <h2 class="card-title">一句话快速记录</h2>
+          <span class="pill pill-primary">支持手机键盘语音</span>
+        </div>
+        <div class="muted" style="margin-bottom:10px;">点开输入框，直接用手机键盘自带语音说话（微信键盘 / 搜狗 / 讯飞输入法），一句话自动解析多项记录</div>
+        <div class="form-row" style="grid-template-columns:1fr auto;">
+          <input class="field-input" id="home-quick-input" placeholder="试试说：体重95.8公斤喝水500毫升" value="${esc(state.voiceText)}" />
+          <button class="btn-soft" id="btn-home-quick-parse" style="height:38px;padding:0 16px;">解析</button>
+        </div>
+        <div class="example-chips" style="margin-top:10px;margin-bottom:0;">
+          ${VOICE_EXAMPLES.slice(0, 3)
+            .map((ex, i) => `<button class="example-chip" data-home-ex="${i}">${esc(ex)}</button>`)
+            .join('')}
+        </div>
+      </section>
 
       <!-- Weight Hero Card -->
       <section class="card" aria-label="今日体重摘要">
@@ -1092,6 +1110,29 @@ function bindEvents(): void {
   document.getElementById('btn-partner-avatar')?.addEventListener('click', () => {
     state.activeTab = 'family';
     render();
+  });
+
+  // Home prominent quick-input card
+  document.getElementById('home-quick-input')?.addEventListener('input', (e) => {
+    state.voiceText = (e.target as HTMLInputElement).value;
+  });
+  document.getElementById('home-quick-input')?.addEventListener('keydown', (e) => {
+    if ((e as KeyboardEvent).key === 'Enter' && state.voiceText.trim()) {
+      state.voiceOpen = true;
+      runParse(state.voiceText);
+    }
+  });
+  document.getElementById('btn-home-quick-parse')?.addEventListener('click', () => {
+    state.voiceOpen = true;
+    if (state.voiceText.trim()) runParse(state.voiceText);
+    else render();
+  });
+  document.querySelectorAll<HTMLButtonElement>('[data-home-ex]').forEach((btn) => {
+    btn.onclick = () => {
+      const text = VOICE_EXAMPLES[Number(btn.dataset.homeEx)];
+      state.voiceOpen = true;
+      runParse(text);
+    };
   });
 
   // Center Mic FAB
