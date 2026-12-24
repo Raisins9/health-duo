@@ -7,6 +7,7 @@ class AppStore {
   public activeTabIndex = 0;
   public voiceSheetOpen = false;
   public imageSheetOpen = false;
+  public lastActionCanUndo = false;
 
   subscribe(fn: Listener): () => void {
     this.listeners.add(fn);
@@ -32,10 +33,16 @@ class AppStore {
     this.emit();
   }
 
-  undoLast(): { undone: boolean; label?: string } {
-    const engine = apiClient.getEngine();
-    const u = engine.getCurrentUser();
-    const res = engine.undoLastAction(u.userId);
+  markUndoAvailable(canUndo: boolean): void {
+    this.lastActionCanUndo = canUndo;
+    this.emit();
+  }
+
+  async undoLast(): Promise<{ undone: boolean; label?: string }> {
+    const res = await apiClient.undoLast();
+    if (res.undone) {
+      this.lastActionCanUndo = false;
+    }
     this.emit();
     return res;
   }

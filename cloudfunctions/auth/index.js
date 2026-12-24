@@ -36,76 +36,278 @@ __export(index_exports, {
 module.exports = __toCommonJS(index_exports);
 var import_wx_server_sdk = __toESM(require("wx-server-sdk"));
 
+// shared/utils/idempotency.ts
+function computeSimpleHash(input) {
+  let h1 = 2166136261;
+  let h2 = 16777619;
+  for (let i = 0; i < input.length; i++) {
+    const ch = input.charCodeAt(i);
+    h1 ^= ch;
+    h1 = Math.imul(h1, 16777619);
+    h2 ^= ch ^ i;
+    h2 = Math.imul(h2, 2246822507);
+  }
+  const part1 = (h1 >>> 0).toString(16).padStart(8, "0");
+  const part2 = (h2 >>> 0).toString(16).padStart(8, "0");
+  return `${part1}${part2}`;
+}
+function derivePublicUserId(openId) {
+  return `usr_${computeSimpleHash(`health_duo_uid_v1|${openId}`)}`;
+}
+
 // shared/utils/time.ts
 var DEFAULT_TIMEZONE = "Asia/Shanghai";
 
+// cloudfunctions/common/src/cloudHelpers.ts
+var SHARE_PERMISSION_KEYS = [
+  "goals",
+  "steps",
+  "exercise",
+  "sleep",
+  "weight",
+  "diet",
+  "labs"
+];
+var ZERO_SHARE_PERMISSIONS = {
+  goals: false,
+  steps: false,
+  exercise: false,
+  sleep: false,
+  weight: false,
+  diet: false,
+  labs: false
+};
+var DEFAULT_USER_GOALS = {
+  targetWeightKg: 75,
+  stageWeightTargetKg: 80,
+  dailySteps: 8e3,
+  dailyActiveEnergyKcal: 450,
+  dailyExerciseMinutes: 30,
+  dailyWaterMl: 2e3,
+  weeklyWorkouts: 3,
+  weeklyCardioMinutes: 120,
+  dailySleepMinutes: 450,
+  reviewReminderDays: 90
+};
+var GOAL_BOUNDS = {
+  targetWeightKg: [25, 250],
+  stageWeightTargetKg: [25, 250],
+  dailySteps: [500, 1e5],
+  dailyActiveEnergyKcal: [50, 5e3],
+  dailyExerciseMinutes: [5, 600],
+  dailyWaterMl: [200, 1e4],
+  weeklyWorkouts: [1, 21],
+  weeklyCardioMinutes: [10, 2e3],
+  dailySleepMinutes: [180, 900],
+  reviewReminderDays: [7, 730]
+};
+function isValidTimeZone(tz) {
+  if (typeof tz !== "string" || !tz.trim() || tz.length > 64) return false;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+}
+function sanitizeSharePermissions(patch, current = ZERO_SHARE_PERMISSIONS) {
+  const next = {
+    goals: Boolean(current.goals),
+    steps: Boolean(current.steps),
+    exercise: Boolean(current.exercise),
+    sleep: Boolean(current.sleep),
+    weight: Boolean(current.weight),
+    diet: Boolean(current.diet),
+    labs: Boolean(current.labs)
+  };
+  for (const key of SHARE_PERMISSION_KEYS) {
+    if (Object.prototype.hasOwnProperty.call(patch, key) && typeof patch[key] === "boolean") {
+      next[key] = Boolean(patch[key]);
+    }
+  }
+  return next;
+}
+function sanitizeUserGoals(patch, current = DEFAULT_USER_GOALS) {
+  const next = { ...DEFAULT_USER_GOALS, ...current };
+  for (const key of Object.keys(GOAL_BOUNDS)) {
+    if (!Object.prototype.hasOwnProperty.call(patch, key)) continue;
+    const raw = patch[key];
+    if (typeof raw !== "number" || !Number.isFinite(raw)) {
+      return { goals: next, error: `\u76EE\u6807\u5B57\u6BB5 ${key} \u5FC5\u987B\u4E3A\u6709\u6548\u6570\u503C` };
+    }
+    const [min, max] = GOAL_BOUNDS[key];
+    if (raw < min || raw > max) {
+      return { goals: next, error: `\u76EE\u6807\u5B57\u6BB5 ${key} \u8D85\u51FA\u5408\u7406\u8303\u56F4\uFF08${min}~${max}\uFF09` };
+    }
+    next[key] = raw;
+  }
+  return { goals: next };
+}
+function toPublicUserProfile(doc) {
+  const openId = typeof doc.openId === "string" ? doc.openId : "";
+  const publicId = typeof doc.userId === "string" && doc.userId && doc.userId !== openId ? doc.userId : derivePublicUserId(openId || String(doc._id || "unknown"));
+  return {
+    userId: publicId,
+    nickname: typeof doc.nickname === "string" ? doc.nickname : "\u6211",
+    avatarEmoji: typeof doc.avatarEmoji === "string" ? doc.avatarEmoji : "\u{1F33F}",
+    avatarBg: typeof doc.avatarBg === "string" ? doc.avatarBg : "#E3F1EC",
+    roleLabel: typeof doc.roleLabel === "string" ? doc.roleLabel : "\u5BB6\u5EAD\u6210\u5458",
+    heightCm: typeof doc.heightCm === "number" ? doc.heightCm : 175,
+    timezone: typeof doc.timezone === "string" && isValidTimeZone(doc.timezone) ? doc.timezone : DEFAULT_TIMEZONE,
+    workScheduleNote: typeof doc.workScheduleNote === "string" ? doc.workScheduleNote : void 0,
+    aiEnabled: Boolean(doc.aiEnabled),
+    aiMonthlyQuota: typeof doc.aiMonthlyQuota === "number" ? doc.aiMonthlyQuota : 120,
+    aiUsedThisMonth: typeof doc.aiUsedThisMonth === "number" ? doc.aiUsedThisMonth : 0,
+    sharePermissions: sanitizeSharePermissions(doc.sharePermissions ?? {}, ZERO_SHARE_PERMISSIONS),
+    goals: { ...DEFAULT_USER_GOALS, ...doc.goals ?? {} },
+    dataVersion: typeof doc.dataVersion === "number" ? doc.dataVersion : 1,
+    createdAt: typeof doc.createdAt === "string" ? doc.createdAt : (/* @__PURE__ */ new Date()).toISOString(),
+    updatedAt: typeof doc.updatedAt === "string" ? doc.updatedAt : (/* @__PURE__ */ new Date()).toISOString()
+  };
+}
+async function safeDocGet(col, docId) {
+  try {
+    const res = await col.doc(docId).get();
+    return res?.data ?? null;
+  } catch (err) {
+    const msg = String(err?.message ?? err?.errMsg ?? err ?? "");
+    if (msg.includes("does not exist") || msg.includes("not exist") || msg.includes("not found") || msg.includes("DOCUMENT_NOT_FOUND") || err?.errCode === -502005) {
+      return null;
+    }
+    throw err;
+  }
+}
+async function resolveUserDoc(db, openId) {
+  const deterministicId = derivePublicUserId(openId);
+  const direct = await safeDocGet(db.collection("users"), deterministicId);
+  if (direct) {
+    return { docId: deterministicId, doc: direct };
+  }
+  const legacy = await db.collection("users").where({ openId }).limit(1).get();
+  if (legacy.data.length > 0) {
+    return { docId: String(legacy.data[0]._id), doc: legacy.data[0] };
+  }
+  return null;
+}
+async function checkContentSecurity(cloudSdk, openId, content, scene) {
+  const trimmed = content.trim();
+  if (!trimmed) return { safe: true };
+  if (!cloudSdk.openapi?.security?.msgSecCheck) {
+    return { safe: false, error: "\u5185\u5BB9\u5B89\u5168\u63A5\u53E3\u4E0D\u53EF\u7528\uFF0C\u5DF2\u963B\u6B62\u63D0\u4EA4" };
+  }
+  try {
+    const res = await cloudSdk.openapi.security.msgSecCheck({
+      openid: openId,
+      scene,
+      version: 2,
+      content: trimmed
+    });
+    const suggest = res?.result?.suggest;
+    if (res?.errCode && res.errCode !== 0) {
+      if (res.errCode === 87014) {
+        return { safe: false, error: "\u8F93\u5165\u5185\u5BB9\u672A\u901A\u8FC7\u5FAE\u4FE1\u5185\u5BB9\u5B89\u5168\u5BA1\u6838\uFF0C\u8BF7\u4FEE\u6539\u540E\u91CD\u8BD5" };
+      }
+      return { safe: false, error: "\u5185\u5BB9\u5B89\u5168\u6821\u9A8C\u5931\u8D25\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5" };
+    }
+    if (suggest === "risky" || suggest === "review") {
+      return { safe: false, error: "\u8F93\u5165\u5185\u5BB9\u5305\u542B\u4E0D\u5408\u89C4\u4FE1\u606F\uFF0C\u8BF7\u4FEE\u6539\u540E\u91CD\u8BD5" };
+    }
+    return { safe: true };
+  } catch {
+    return { safe: false, error: "\u5185\u5BB9\u5B89\u5168\u6821\u9A8C\u670D\u52A1\u6682\u4E0D\u53EF\u7528\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5" };
+  }
+}
+
 // cloudfunctions/auth/src/index.ts
 import_wx_server_sdk.default.init({ env: import_wx_server_sdk.default.DYNAMIC_CURRENT_ENV });
-var db = import_wx_server_sdk.default.database();
 async function main(event) {
   const { OPENID } = import_wx_server_sdk.default.getWXContext();
   if (!OPENID) {
     return { ok: false, error: "\u672A\u83B7\u53D6\u5230\u5FAE\u4FE1\u8EAB\u4EFD\u6807\u8BC6" };
   }
+  const db = import_wx_server_sdk.default.database();
   const usersCol = db.collection("users");
-  const existing = await usersCol.where({ openId: OPENID }).limit(1).get();
-  if (existing.data.length === 0) {
+  const publicUserId = derivePublicUserId(OPENID);
+  const monthKey = (/* @__PURE__ */ new Date()).toISOString().slice(0, 7);
+  const usageDoc = await safeDocGet(db.collection("ai_usage"), `${publicUserId}_${monthKey}`);
+  const usedThisMonth = typeof usageDoc?.count === "number" ? usageDoc.count : 0;
+  const existing = await resolveUserDoc(db, OPENID);
+  if (!existing) {
     const now = (/* @__PURE__ */ new Date()).toISOString();
     const profile = {
       openId: OPENID,
-      userId: OPENID,
+      userId: publicUserId,
+      familyId: null,
       nickname: "\u6211",
       avatarEmoji: "\u{1F33F}",
       avatarBg: "#E3F1EC",
       roleLabel: "\u5BB6\u5EAD\u6210\u5458",
       heightCm: 175,
       timezone: DEFAULT_TIMEZONE,
-      aiEnabled: true,
+      // P0-7: Default aiEnabled to false; requires explicit user consent before sending data to third-party AI
+      aiEnabled: false,
       aiMonthlyQuota: Number(process.env.AI_MONTHLY_QUOTA_PER_USER || 120),
-      aiUsedThisMonth: 0,
-      sharePermissions: {
-        goals: false,
-        steps: false,
-        exercise: false,
-        sleep: false,
-        weight: false,
-        diet: false,
-        labs: false
-      },
-      goals: {
-        targetWeightKg: 75,
-        stageWeightTargetKg: 80,
-        dailySteps: 8e3,
-        dailyActiveEnergyKcal: 450,
-        dailyExerciseMinutes: 30,
-        dailyWaterMl: 2e3,
-        weeklyWorkouts: 3,
-        weeklyCardioMinutes: 120,
-        dailySleepMinutes: 450,
-        reviewReminderDays: 90
-      },
+      aiUsedThisMonth: usedThisMonth,
+      sharePermissions: { ...ZERO_SHARE_PERMISSIONS },
+      goals: { ...DEFAULT_USER_GOALS },
       dataVersion: 1,
       createdAt: now,
       updatedAt: now
     };
-    await usersCol.add({ data: profile });
-    return { ok: true, user: { ...profile, openId: void 0 } };
+    await usersCol.doc(publicUserId).set({ data: profile });
+    return { ok: true, user: toPublicUserProfile(profile) };
   }
-  const doc = existing.data[0];
+  const { docId, doc } = existing;
   if (event.action === "updateProfile" && event.patch) {
     const allowed = {};
-    if (typeof event.patch.nickname === "string") allowed.nickname = event.patch.nickname.slice(0, 20);
-    if (typeof event.patch.heightCm === "number" && event.patch.heightCm >= 100 && event.patch.heightCm <= 250) {
-      allowed.heightCm = event.patch.heightCm;
+    if (typeof event.patch.nickname === "string") {
+      const trimmed = event.patch.nickname.trim().slice(0, 20);
+      if (!trimmed) {
+        return { ok: false, error: "\u6635\u79F0\u4E0D\u80FD\u4E3A\u7A7A" };
+      }
+      const sec = await checkContentSecurity(import_wx_server_sdk.default, OPENID, trimmed, 1);
+      if (!sec.safe) {
+        return { ok: false, error: sec.error ?? "\u6635\u79F0\u672A\u901A\u8FC7\u5185\u5BB9\u5B89\u5168\u5BA1\u6838" };
+      }
+      allowed.nickname = trimmed;
     }
-    if (typeof event.patch.timezone === "string") allowed.timezone = event.patch.timezone;
-    if (typeof event.patch.aiEnabled === "boolean") allowed.aiEnabled = event.patch.aiEnabled;
-    if (event.patch.goals) allowed.goals = { ...doc.goals, ...event.patch.goals };
+    if (typeof event.patch.heightCm === "number") {
+      if (!Number.isFinite(event.patch.heightCm) || event.patch.heightCm < 100 || event.patch.heightCm > 250) {
+        return { ok: false, error: "\u8EAB\u9AD8\u9700\u5728 100~250 cm \u4E4B\u95F4" };
+      }
+      allowed.heightCm = Math.round(event.patch.heightCm * 10) / 10;
+    }
+    if (typeof event.patch.timezone === "string") {
+      if (!isValidTimeZone(event.patch.timezone)) {
+        return { ok: false, error: "\u65E0\u6548\u7684\u65F6\u533A\u6807\u8BC6" };
+      }
+      allowed.timezone = event.patch.timezone;
+    }
+    if (typeof event.patch.aiEnabled === "boolean") {
+      allowed.aiEnabled = event.patch.aiEnabled;
+      allowed.aiConsentUpdatedAt = (/* @__PURE__ */ new Date()).toISOString();
+    }
+    if (event.patch.goals) {
+      const { goals, error } = sanitizeUserGoals(event.patch.goals, doc.goals);
+      if (error) {
+        return { ok: false, error };
+      }
+      allowed.goals = goals;
+    }
     allowed.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
-    await usersCol.doc(doc._id).update({ data: allowed });
-    return { ok: true, user: { ...doc, ...allowed, openId: void 0 } };
+    if (!doc.userId || doc.userId === OPENID) {
+      allowed.userId = publicUserId;
+    }
+    await usersCol.doc(docId).update({ data: allowed });
+    return {
+      ok: true,
+      user: toPublicUserProfile({ ...doc, ...allowed, aiUsedThisMonth: usedThisMonth })
+    };
   }
-  return { ok: true, user: { ...doc, openId: void 0 } };
+  return {
+    ok: true,
+    user: toPublicUserProfile({ ...doc, aiUsedThisMonth: usedThisMonth })
+  };
 }
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {

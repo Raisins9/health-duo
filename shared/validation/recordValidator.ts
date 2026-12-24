@@ -92,7 +92,7 @@ export function validateParsedCandidate(candidate: ParsedFieldCandidate): Valida
     if (!wk || !wk.activityName || typeof wk.durationMinutes !== 'number' || wk.durationMinutes < 1 || wk.durationMinutes > 600) {
       issues.push({ field: 'value', message: '运动记录需包含名称和有效时长', severity: 'error' });
     }
-  } else if (candidate.category === 'lab') {
+  } else if (meta.category === 'lab') {
     const lab = candidate.value as LabValue;
     if (!lab || (!lab.textValue && typeof lab.numericValue !== 'number')) {
       issues.push({ field: 'value', message: '体检指标需要有效数值或定性结果', severity: 'error' });
@@ -104,9 +104,22 @@ export function validateParsedCandidate(candidate: ParsedFieldCandidate): Valida
         issues.push({ field: 'value', message: `${meta.label} 数值过高，请复核`, severity: 'error' });
       }
     }
-  } else if (typeof candidate.value === 'number') {
-    if (Number.isNaN(candidate.value) || !Number.isFinite(candidate.value)) {
-      issues.push({ field: 'value', message: '数值无效', severity: 'error' });
+  } else if (candidate.metricType === 'device_worn' || candidate.metricType === 'stayed_up_late') {
+    if (typeof candidate.value !== 'boolean') {
+      issues.push({ field: 'value', message: `${meta.label} 必须为布尔状态值`, severity: 'error' });
+    }
+  } else if (candidate.metricType === 'work_mode') {
+    if (!['wfh', 'office', 'rest', 'travel'].includes(String(candidate.value))) {
+      issues.push({ field: 'value', message: '不支持的办公模式枚举值', severity: 'error' });
+    }
+  } else if (meta.category === 'diet') {
+    const meal = candidate.value as { items?: unknown };
+    if (!meal || !Array.isArray(meal.items) || meal.items.length === 0) {
+      issues.push({ field: 'value', message: '饮食记录需包含至少一项食物', severity: 'error' });
+    }
+  } else if (typeof meta.min === 'number' || typeof meta.max === 'number') {
+    if (typeof candidate.value !== 'number' || Number.isNaN(candidate.value) || !Number.isFinite(candidate.value)) {
+      issues.push({ field: 'value', message: `${meta.label} 必须为有效数值`, severity: 'error' });
     } else {
       if (typeof meta.min === 'number' && candidate.value < meta.min) {
         issues.push({ field: 'value', message: `${meta.label} 不能低于 ${meta.min} ${meta.defaultUnit}`, severity: 'error' });

@@ -9,7 +9,7 @@ import type {
   WorkoutValue,
 } from '../schema/types';
 import { buildImageFingerprint, generateId } from '../utils/idempotency';
-import { evaluateLabStatus } from '../validation/recordValidator';
+import { evaluateLabStatus, validateParsedCandidate } from '../validation/recordValidator';
 
 const AVERAGE_KEYWORDS = /(全年平均|年均|7日平均|七日平均|周均|月均|历史平均|平均步数|日均|去年同期|过去一年)/;
 const TOTAL_ENERGY_KEYWORDS = /(总消耗|全天总|总热量|静息.*动态|基础代谢)/;
@@ -85,7 +85,7 @@ export function validateImageExtraction(params: {
       numericVal = Number.parseFloat(ratioMatch[1]);
       parsedNote = `已从「${ratioMatch[1]}/${ratioMatch[2]}」拆分实际完成值 ${ratioMatch[1]}，忽略目标 ${ratioMatch[2]}`;
     } else if (numericVal === null && typeof block.value === 'string') {
-      const m = block.value.match(/(\d+(?:\.\d+)?)/);
+      const m = block.value.replace(/,/g, '').match(/(\d+(?:\.\d+)?)/);
       if (m) numericVal = Number.parseFloat(m[1]);
     }
 
@@ -150,7 +150,7 @@ export function validateImageExtraction(params: {
       displayValue = `${finalValue} ${block.unit ?? meta.defaultUnit}`;
     }
 
-    acceptedCandidates.push({
+    const candidate: ParsedFieldCandidate = {
       candidateId: generateId('imgc'),
       intent: 'create',
       metricType,
@@ -166,7 +166,17 @@ export function validateImageExtraction(params: {
       lowConfidenceReason: parsedNote,
       source: 'image_ocr',
       measurementSource: `${params.imageType} 截图识别`,
-    });
+    };
+    const check = validateParsedCandidate(candidate);
+    if (!check.valid) {
+      ignoredBlocks.push({
+        label: block.label,
+        rawText: block.rawText,
+        reason: check.issues.find((i) => i.severity === 'error')?.message ?? '识别结果未通过数值范围校验',
+      });
+      continue;
+    }
+    acceptedCandidates.push(candidate);
   }
 
   return {

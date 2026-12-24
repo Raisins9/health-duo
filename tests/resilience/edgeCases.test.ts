@@ -4,6 +4,8 @@ import { DEMO_USER_LIN_ID, DEMO_USER_SU_ID } from '@shared/mock/seed90Days';
 import { extractHealthInputHybrid, sanitizeTextForLlm } from '@shared/parser/llmExtractor';
 import { parseHealthInputRuleBased } from '@shared/parser/ruleParser';
 import { CloudAsrSpeechProvider } from '../../miniprogram/services/speechProvider';
+import { CLOUD_ENV_ID, ENABLE_DEV_MOCK, apiClient } from '../../miniprogram/services/apiClient';
+import { buildUserTempCloudPath, derivePublicUserId, isOwnedTempFileId } from '@shared/utils/idempotency';
 
 describe('Resilience: offline queue, voice denied fallback, AI failure/disabled, export/import/delete', () => {
   it('gracefully falls back to text input when microphone permission is denied', () => {
@@ -54,8 +56,9 @@ describe('Resilience: offline queue, voice denied fallback, AI failure/disabled,
     expect(flushed.remaining).toBe(0);
   });
 
-  it('sanitizes personal info before LLM and falls back to rule parser when AI fails or is disabled', async () => {
-    const sanitized = sanitizeTextForLlm('林深在华山医院体检openid:abc12345尿酸551手机13800138000');
+  it('sanitizes personal info (including dynamic names) before LLM and falls back to rule parser when AI fails or is disabled', async () => {
+    const sanitized = sanitizeTextForLlm('张三和林深在华山医院体检openid:abc12345尿酸551手机13800138000', ['张三']);
+    expect(sanitized).not.toContain('张三');
     expect(sanitized).not.toContain('林深');
     expect(sanitized).not.toContain('abc12345');
     expect(sanitized).not.toContain('13800138000');
@@ -69,19 +72,40 @@ describe('Resilience: offline queue, voice denied fallback, AI failure/disabled,
     expect(disabledRes.engine).toBe('rule');
     expect(disabledRes.aiFallbackReason).toContain('已关闭');
 
+    const throwingProvider = vi.fn(async () => {
+      throw new Error('503 service unavailable');
+    });
     const failedRes = await extractHealthInputHybrid(
-      '今天体重九十六点三公斤',
+      '今天早饭吃了个不明能量棒',
       { referenceDate: new Date('2026-12-23T04:00:00Z') },
       {
         aiEnabled: true,
         monthlyQuota: 120,
         usedThisMonth: 10,
-        provider: async () => {
-          throw new Error('503 service unavailable');
-        },
+        provider: throwingProvider,
       },
     );
-    expect(failedRes.candidates[0].value).toBe(96.3);
+    expect(throwingProvider).toHaveBeenCalledTimes(1);
+    expect(failedRes.engine).toBe('rule_fallback');
+    expect(failedRes.aiFallbackReason).toContain('本地规则');
+  });
+
+  it('enforces production Mini Program apiClient config defaults and user-isolated temp storage ownership (P0-1, P0-3)', async () => {
+    expect(CLOUD_ENV_ID).toBe('');
+    expect(ENABLE_DEV_MOCK).toBe(false);
+    expect(apiClient.isDevMockActive()).toBe(false);
+    await expect(apiClient.ensureAuth()).rejects.toThrow(/CLOUD_ENV_ID/);
+
+    const openIdA = 'o_real_user_a';
+    const openIdB = 'o_real_user_b';
+    const pubA = derivePublicUserId(openIdA);
+    expect(pubA).not.toBe(openIdA);
+    const pathA = buildUserTempCloudPath(pubA, 'tmp_audio', 'mp3');
+    const fileIdA = `cloud://env-test.bucket/${pathA}`;
+    expect(isOwnedTempFileId(fileIdA, openIdA, 'tmp_audio')).toBe(true);
+    expect(isOwnedTempFileId(fileIdA, openIdB, 'tmp_audio')).toBe(false);
+    expect(isOwnedTempFileId(fileIdA, openIdA, 'tmp_images')).toBe(false);
+    expect(isOwnedTempFileId(`cloud://env-test.bucket/tmp_audio/${pubA}/../other.mp3`, openIdA, 'tmp_audio')).toBe(false);
   });
 
   it('handles quota limit cleanly without losing rule parsing', async () => {

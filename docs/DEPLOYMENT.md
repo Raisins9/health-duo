@@ -26,9 +26,9 @@ npm run preview:web      # 启动浏览器交互预览版 http://localhost:4173
    ```bash
    npm run init:db
    ```
-   按输出指引在 **云开发控制台 → 数据库** 中创建 10 个集合并添加对应唯一/复合索引，并将集合安全规则设为「仅创建者可读写」或「仅云函数可读写」（具体清单见 `docs/DATABASE.md`）。
+   按输出指引在 **云开发控制台 → 数据库** 中创建 10 个集合并添加对应唯一/复合索引，并将**全部 10 个集合安全规则统一设为 `ADMINONLY`（仅云函数/管理端可读写）**（具体清单见 `docs/DATABASE.md`）。
 3. 在 `cloudfunctions/` 目录下逐个右键选择 **上传并部署：云端安装依赖**（因已用 `esbuild` 内联 `shared/`，无需额外本地共享依赖）。
-4. 将 `miniprogram/app.ts` 中的 `CLOUD_ENV_ID` 填入真实环境 ID，并将 `apiClient.ts` 的 `USE_MOCK` 切换为 `false`。
+4. 将 `miniprogram/services/apiClient.ts` 中的 `CLOUD_ENV_ID` 填入真实环境 ID（保持 `ENABLE_DEV_MOCK = false`，生产构建不会同步 `shared/mock/` 假数据）。
 
 ## 4. 真实语音识别接入步骤
 

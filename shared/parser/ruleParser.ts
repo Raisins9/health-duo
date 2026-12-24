@@ -26,7 +26,7 @@ import type {
   WorkMode,
   WorkoutValue,
 } from '../schema/types';
-import { DEFAULT_TIMEZONE } from '../utils/time';
+import { DEFAULT_TIMEZONE, addDaysToLocalDate, formatLocalDate } from '../utils/time';
 import { generateId } from '../utils/idempotency';
 import { evaluateLabStatus } from '../validation/recordValidator';
 
@@ -503,17 +503,45 @@ export function parseHealthInputRuleBased(
     }
   }
 
-  // 8. Cross-midnight sleep: "昨晚十二点半睡的，早上八点起床"
+  // 8. Cross-midnight sleep: "昨晚十二点半睡的，早上八点起床" / "昨晚十一点睡的，早上七点起床" / "前天晚上11点睡的，昨天早上7点起床"
   const sleepRangeMatch = text.match(
     new RegExp(
-      `(昨晚|晚上|夜里|凌晨)?\\s*(${CN_NUM_PATTERN})点(半|一刻|三刻|${CN_NUM_PATTERN}分?)?\\s*(?:睡的|睡觉|入睡)[，,、 ]*(?:今天|今早)?(早上|早晨|上午|中午)?\\s*(${CN_NUM_PATTERN})点(半|一刻|三刻|${CN_NUM_PATTERN}分?)?\\s*(?:起床|醒|醒来)`,
+      `(大前天晚上|前天晚上|前晚|昨天晚上|昨晚|晚上|夜里|半夜|凌晨)?\\s*(${CN_NUM_PATTERN})(?:点(半|一刻|三刻|${CN_NUM_PATTERN}分?)?|[:：](\\d{1,2}))\\s*(?:睡的|睡觉|入睡)[，,、 ]*(大前天|前天|昨天|昨日|今天|今早)?(早上|早晨|上午|中午)?\\s*(${CN_NUM_PATTERN})(?:点(半|一刻|三刻|${CN_NUM_PATTERN}分?)?|[:：](\\d{1,2}))\\s*(?:起床|醒|醒来)`,
     ),
   );
   if (sleepRangeMatch) {
-    const bed = normalizeChineseClockTime(sleepRangeMatch[2], sleepRangeMatch[3], sleepRangeMatch[1] || '昨晚');
-    const wake = normalizeChineseClockTime(sleepRangeMatch[5], sleepRangeMatch[6], sleepRangeMatch[4] || '早上');
+    const bedPeriod = sleepRangeMatch[1] || '昨晚';
+    const bedHourRaw = sleepRangeMatch[2];
+    const bedMinRaw = sleepRangeMatch[3] || sleepRangeMatch[4];
+    const wakeDayPrefix = sleepRangeMatch[5] || '';
+    const wakePeriod = sleepRangeMatch[6] || '早上';
+    const wakeHourRaw = sleepRangeMatch[7];
+    const wakeMinRaw = sleepRangeMatch[8] || sleepRangeMatch[9];
+
+    const bed = normalizeChineseClockTime(bedHourRaw, bedMinRaw, bedPeriod);
+    const wake = normalizeChineseClockTime(wakeHourRaw, wakeMinRaw, wakePeriod);
     if (bed && wake) {
       const sleepCalc = calculateCrossMidnightSleep(bed.hour, bed.minute, wake.hour, wake.minute);
+      const todayDate = formatLocalDate(referenceDate, timeZone);
+      let sleepLocalDate = todayDate;
+      if (wakeDayPrefix === '大前天') {
+        sleepLocalDate = addDaysToLocalDate(todayDate, -3);
+      } else if (wakeDayPrefix === '前天') {
+        sleepLocalDate = addDaysToLocalDate(todayDate, -2);
+      } else if (wakeDayPrefix === '昨天' || wakeDayPrefix === '昨日') {
+        sleepLocalDate = addDaysToLocalDate(todayDate, -1);
+      } else if (wakeDayPrefix === '今天' || wakeDayPrefix === '今早') {
+        sleepLocalDate = todayDate;
+      } else if (bedPeriod.includes('大前天')) {
+        sleepLocalDate = addDaysToLocalDate(todayDate, -2);
+      } else if (bedPeriod.includes('前天') || bedPeriod.includes('前晚')) {
+        sleepLocalDate = addDaysToLocalDate(todayDate, -1);
+      } else if (bedPeriod.includes('昨晚') || bedPeriod.includes('昨天')) {
+        sleepLocalDate = todayDate;
+      } else if (/(\d{4}[-年/]\d{1,2}[-月/]\d{1,2})|(\d{1,2}月\d{1,2}[日号])/.test(text)) {
+        sleepLocalDate = resolvedDate.localDate;
+      }
+
       const sleepVal: SleepValue = {
         durationMinutes: sleepCalc.durationMinutes,
         bedTime: sleepCalc.bedTime,
@@ -528,7 +556,7 @@ export function parseHealthInputRuleBased(
         label: '睡眠（卧床时长）',
         value: sleepVal,
         unit: '分钟',
-        localDate: resolveRelativeDate('今天', referenceDate, timeZone).localDate,
+        localDate: sleepLocalDate,
         entryMode: 'point',
         confidence: 0.93,
         needsConfirmation: true,
@@ -542,6 +570,12 @@ export function parseHealthInputRuleBased(
     if (directSleepMatch) {
       const mins = parseDurationToMinutes(directSleepMatch[1]);
       if (mins && mins >= 10 && mins <= 1200) {
+        const todayDate = formatLocalDate(referenceDate, timeZone);
+        const directDate = /前晚|前天晚上/.test(text)
+          ? addDaysToLocalDate(todayDate, -1)
+          : /昨晚|昨天晚上/.test(text)
+            ? todayDate
+            : resolvedDate.localDate;
         pushCandidate({
           intent: 'create',
           metricType: 'sleep',
@@ -549,7 +583,7 @@ export function parseHealthInputRuleBased(
           label: '睡眠（卧床时长）',
           value: { durationMinutes: mins, sleepKind: 'in_bed' } as SleepValue,
           unit: '分钟',
-          localDate: resolvedDate.localDate,
+          localDate: directDate,
           entryMode: 'point',
           confidence: 0.88,
           needsConfirmation: true,

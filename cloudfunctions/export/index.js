@@ -35,27 +35,166 @@ __export(index_exports, {
 });
 module.exports = __toCommonJS(index_exports);
 var import_wx_server_sdk = __toESM(require("wx-server-sdk"));
+
+// shared/utils/idempotency.ts
+function computeSimpleHash(input) {
+  let h1 = 2166136261;
+  let h2 = 16777619;
+  for (let i = 0; i < input.length; i++) {
+    const ch = input.charCodeAt(i);
+    h1 ^= ch;
+    h1 = Math.imul(h1, 16777619);
+    h2 ^= ch ^ i;
+    h2 = Math.imul(h2, 2246822507);
+  }
+  const part1 = (h1 >>> 0).toString(16).padStart(8, "0");
+  const part2 = (h2 >>> 0).toString(16).padStart(8, "0");
+  return `${part1}${part2}`;
+}
+function derivePublicUserId(openId) {
+  return `usr_${computeSimpleHash(`health_duo_uid_v1|${openId}`)}`;
+}
+
+// cloudfunctions/common/src/cloudHelpers.ts
+var ZERO_SHARE_PERMISSIONS = {
+  goals: false,
+  steps: false,
+  exercise: false,
+  sleep: false,
+  weight: false,
+  diet: false,
+  labs: false
+};
+async function safeDocGet(col, docId) {
+  try {
+    const res = await col.doc(docId).get();
+    return res?.data ?? null;
+  } catch (err) {
+    const msg = String(err?.message ?? err?.errMsg ?? err ?? "");
+    if (msg.includes("does not exist") || msg.includes("not exist") || msg.includes("not found") || msg.includes("DOCUMENT_NOT_FOUND") || err?.errCode === -502005) {
+      return null;
+    }
+    throw err;
+  }
+}
+async function resolveUserDoc(db, openId) {
+  const deterministicId = derivePublicUserId(openId);
+  const direct = await safeDocGet(db.collection("users"), deterministicId);
+  if (direct) {
+    return { docId: deterministicId, doc: direct };
+  }
+  const legacy = await db.collection("users").where({ openId }).limit(1).get();
+  if (legacy.data.length > 0) {
+    return { docId: String(legacy.data[0]._id), doc: legacy.data[0] };
+  }
+  return null;
+}
+async function fetchAllUserRecords(db, openId, options) {
+  const pageSize = 1e3;
+  const all = [];
+  let skip = 0;
+  const query = { ownerId: openId, deleted: false };
+  if (options?.startDate && options?.endDate) {
+    query.localDate = db.command.and(db.command.gte(options.startDate), db.command.lte(options.endDate));
+  } else if (options?.startDate) {
+    query.localDate = db.command.gte(options.startDate);
+  } else if (options?.endDate) {
+    query.localDate = db.command.lte(options.endDate);
+  }
+  while (true) {
+    const res = await db.collection("health_records").where(query).orderBy("occurredAt", "desc").skip(skip).limit(pageSize).get();
+    const batch = res.data ?? [];
+    all.push(...batch);
+    if (batch.length < pageSize) break;
+    skip += batch.length;
+    if (skip >= 5e4) break;
+  }
+  return all;
+}
+
+// cloudfunctions/export/src/index.ts
 import_wx_server_sdk.default.init({ env: import_wx_server_sdk.default.DYNAMIC_CURRENT_ENV });
-var db = import_wx_server_sdk.default.database();
+function escapeCsvCell(v) {
+  let s = String(v ?? "");
+  if (/^[=+\-@\t\r]/.test(s)) {
+    s = `'${s}`;
+  }
+  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
 async function main(event) {
   const { OPENID } = import_wx_server_sdk.default.getWXContext();
   if (!OPENID) return { ok: false, error: "\u672A\u767B\u5F55" };
+  const db = import_wx_server_sdk.default.database();
   if (event.action === "deleteAll") {
+    let unboundFamily = false;
+    const famRes = await db.collection("families").where({ memberIds: OPENID }).limit(1).get();
+    if (famRes.data.length > 0) {
+      const fam = famRes.data[0];
+      const famId = String(fam._id);
+      const members = Array.isArray(fam.memberIds) ? fam.memberIds : [];
+      const partnerDocIds = [];
+      for (const mId of members) {
+        if (mId === OPENID) continue;
+        const resolved = await resolveUserDoc(db, mId);
+        if (resolved) partnerDocIds.push(resolved.docId);
+      }
+      const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+      await db.runTransaction(async (tx) => {
+        const freshFam = await safeDocGet(tx.collection("families"), famId);
+        if (!freshFam) return;
+        await tx.collection("families").doc(famId).remove();
+        for (const pDocId of partnerDocIds) {
+          await tx.collection("users").doc(pDocId).update({
+            data: {
+              sharePermissions: { ...ZERO_SHARE_PERMISSIONS },
+              familyId: null,
+              updatedAt: nowIso
+            }
+          });
+        }
+      });
+      await db.collection("encouragements").where({ familyId: famId }).remove();
+      unboundFamily = true;
+    }
     await db.collection("health_records").where({ ownerId: OPENID }).remove();
     await db.collection("reminders").where({ ownerId: OPENID }).remove();
     await db.collection("import_fingerprints").where({ ownerId: OPENID }).remove();
     await db.collection("stats_cache").where({ ownerId: OPENID }).remove();
     await db.collection("ai_usage").where({ ownerId: OPENID }).remove();
-    return { ok: true, deleted: true };
+    await db.collection("audit_logs").where({ ownerId: OPENID }).remove();
+    await db.collection("family_invites").where({ creatorId: OPENID }).remove();
+    await db.collection("encouragements").where({ fromUserId: OPENID }).remove();
+    await db.collection("encouragements").where({ toUserId: OPENID }).remove();
+    const userResolved = await resolveUserDoc(db, OPENID);
+    if (userResolved) {
+      await db.collection("users").doc(userResolved.docId).remove();
+    }
+    await db.collection("users").where({ openId: OPENID }).remove();
+    return { ok: true, deleted: true, unboundFamily };
   }
-  const recRes = await db.collection("health_records").where({ ownerId: OPENID, deleted: false }).limit(1e3).get();
-  const records = recRes.data;
+  const publicUserId = derivePublicUserId(OPENID);
+  const records = (await fetchAllUserRecords(db, OPENID)).map((r) => ({
+    ...r,
+    ownerId: publicUserId
+  }));
   if (event.action === "exportCsv") {
     const headers = ["recordId", "localDate", "category", "metricType", "displayValue", "unit", "entryMode", "source", "confidence", "occurredAt"];
-    const esc = (v) => /[",\n]/.test(String(v ?? "")) ? `"${String(v ?? "").replace(/"/g, '""')}"` : String(v ?? "");
-    const csv = [
+    const csv = "\uFEFF" + [
       headers.join(","),
-      ...records.map((r) => [r.recordId, r.localDate, r.category, r.metricType, r.displayValue ?? r.value, r.unit, r.entryMode, r.source, r.confidence, r.occurredAt].map(esc).join(","))
+      ...records.map(
+        (r) => [
+          r.recordId,
+          r.localDate,
+          r.category,
+          r.metricType,
+          r.displayValue ?? r.value,
+          r.unit,
+          r.entryMode,
+          r.source,
+          r.confidence,
+          r.occurredAt
+        ].map(escapeCsvCell).join(",")
+      )
     ].join("\n");
     return { ok: true, format: "csv", content: csv };
   }

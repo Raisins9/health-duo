@@ -6,19 +6,32 @@ export interface LlmAdapterConfig {
   aiEnabled: boolean;
   monthlyQuota: number;
   usedThisMonth: number;
+  knownNames?: string[];
+  unconfiguredReason?: string;
   provider?: (sanitizedText: string, timeZone: string) => Promise<ParseHealthResult | null>;
+}
+
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 /**
  * Strip personal identifiers before sending any text to an external LLM.
  */
-export function sanitizeTextForLlm(rawText: string): string {
-  return rawText
+export function sanitizeTextForLlm(rawText: string, knownNames: string[] = []): string {
+  let out = rawText
     .replace(/openid[:：\s]*[a-zA-Z0-9_-]+/gi, '[已脱敏]')
     .replace(/(林深|苏晴)/g, '用户')
     .replace(/([\u4e00-\u9fa5]{2,10}(?:医院|体检中心|诊所))/g, '某医疗机构')
-    .replace(/\b1[3-9]\d{9}\b/g, '[已脱敏]')
-    .trim();
+    .replace(/\b1[3-9]\d{9}\b/g, '[已脱敏]');
+
+  for (const name of knownNames) {
+    const trimmed = name.trim();
+    if (trimmed.length >= 2) {
+      out = out.replace(new RegExp(escapeRegExp(trimmed), 'g'), '用户');
+    }
+  }
+  return out.trim();
 }
 
 /**
@@ -67,11 +80,17 @@ export async function extractHealthInputHybrid(
   }
 
   if (!llmConfig.provider) {
-    return ruleResult;
+    return llmConfig.unconfiguredReason
+      ? {
+          ...ruleResult,
+          engine: 'rule_fallback',
+          aiFallbackReason: llmConfig.unconfiguredReason,
+        }
+      : ruleResult;
   }
 
   try {
-    const sanitized = sanitizeTextForLlm(rawText);
+    const sanitized = sanitizeTextForLlm(rawText, llmConfig.knownNames);
     const llmResult = await llmConfig.provider(sanitized, ruleResult.timezone);
     if (!llmResult || llmResult.candidates.length === 0) {
       return {

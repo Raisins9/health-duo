@@ -4,6 +4,9 @@ import { appStore } from '../../stores/appStore';
 import type { ParseHealthResult } from '../../shared/schema/types';
 
 Component({
+  options: {
+    styleIsolation: 'apply-shared',
+  },
   data: {
     open: false,
     recording: false,
@@ -16,7 +19,7 @@ Component({
       '今天体重九十六点三公斤',
       '今天走了八千三百步，喝水两升',
       '今天练背四十五分钟，椭圆机二十分钟',
-      '昨晚十二点半睡的，早上八点起床',
+      '昨晚十一点睡的，早上七点起床',
     ],
   },
   lifetimes: {
@@ -35,9 +38,14 @@ Component({
     },
   },
   methods: {
+    noop() {},
     onClose() {
+      clearInterval((this as any)._timer);
+      if (this.data.recording) {
+        ((this as any)._speech as ISpeechProvider)?.cancel();
+      }
       appStore.openVoiceSheet(false);
-      this.setData({ open: false, recording: false, parseResult: null, durationSec: 0 });
+      this.setData({ open: false, recording: false, cancelReady: false, parseResult: null, durationSec: 0 });
     },
     onTextInput(e: WechatMiniprogram.Input) {
       this.setData({ inputText: e.detail.value });
@@ -74,31 +82,61 @@ Component({
       speech.stop();
       this.setData({ recording: false, statusTip: '正在整理识别结果…' });
     },
+    onTouchCancel() {
+      if (!this.data.recording) return;
+      const speech = (this as any)._speech as ISpeechProvider;
+      clearInterval((this as any)._timer);
+      speech.cancel();
+      this.setData({ recording: false, cancelReady: false, durationSec: 0, statusTip: '录音已中断，请重试或直接输入文字' });
+    },
     startRecording() {
       const speech = (this as any)._speech as ISpeechProvider;
-      this.setData({ recording: true, cancelReady: false, durationSec: 0, statusTip: '正在聆听…上滑取消' });
-      (this as any)._timer = setInterval(() => {
-        this.setData({ durationSec: this.data.durationSec + 1 });
-      }, 1000);
+      clearInterval((this as any)._timer);
+      this.setData({ cancelReady: false, durationSec: 0, statusTip: '正在请求麦克风…' });
       speech.start({
+        onStart: () => {
+          clearInterval((this as any)._timer);
+          this.setData({ recording: true, durationSec: 0, statusTip: '正在聆听…上滑取消' });
+          (this as any)._timer = setInterval(() => {
+            this.setData({ durationSec: this.data.durationSec + 1 });
+          }, 1000);
+        },
         onPartialResult: (text) => this.setData({ inputText: text }),
         onFinalResult: (text) => {
-          this.setData({ inputText: text, statusTip: '识别完成，正在结构化解析' });
-          if (text.trim()) this.onParseText();
-        },
-        onError: (reason) => {
           clearInterval((this as any)._timer);
-          this.setData({ recording: false, statusTip: reason });
+          this.setData({ recording: false, inputText: text, statusTip: '识别完成，正在结构化解析' });
+          if (text.trim()) this.onParseText('voice_rule');
+        },
+        onError: (reason, permissionDenied) => {
+          clearInterval((this as any)._timer);
+          this.setData({ recording: false, cancelReady: false, statusTip: reason });
+          if (permissionDenied) {
+            wx.showModal({
+              title: '需要麦克风权限',
+              content: '开启麦克风权限后可语音记录健康数据，也可以直接输入文字记录。',
+              confirmText: '去设置',
+              cancelText: '用文字输入',
+              success: (m) => {
+                if (m.confirm) wx.openSetting({});
+              },
+            });
+          }
         },
       });
     },
-    async onParseText() {
+    async onParseText(arg?: 'text_rule' | 'voice_rule' | WechatMiniprogram.TouchEvent) {
       if (!this.data.inputText.trim()) return;
-      const res = await apiClient.parseInput(this.data.inputText);
-      this.setData({ parseResult: res });
+      const source: 'text_rule' | 'voice_rule' = arg === 'voice_rule' ? 'voice_rule' : 'text_rule';
+      try {
+        const res = await apiClient.parseInput(this.data.inputText, source);
+        this.setData({ parseResult: res });
+      } catch (err: any) {
+        this.setData({ statusTip: err?.message ?? '解析失败，请检查云开发配置' });
+      }
     },
     onConfirmed() {
       this.setData({ inputText: '', parseResult: null });
+      appStore.markUndoAvailable(true);
       appStore.openVoiceSheet(false);
       appStore.emit();
       wx.showToast({ title: '已确认保存', icon: 'success' });

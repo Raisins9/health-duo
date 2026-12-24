@@ -1,5 +1,10 @@
 <nav-header subtitle="趋势与分析" title="看见长期变化" />
 <view class="page-container">
+  <view class="card" wx:if="{{configError}}">
+    <text class="section-title">服务未就绪</text>
+    <text class="muted">{{configError}}</text>
+  </view>
+
   <view class="seg-row">
     <view class="seg {{days === 7 ? 'on' : ''}}" data-days="7" bindtap="onRangeChange">7天</view>
     <view class="seg {{days === 30 ? 'on' : ''}}" data-days="30" bindtap="onRangeChange">30天</view>
@@ -34,5 +39,10 @@
     <text class="tip">{{weeklyReport.summaryText}}</text>
     <text class="muted">{{weeklyReport.gentleSuggestion}}</text>
   </view>
+
+  <view class="card">
+    <text class="muted">免责声明：所有统计趋势、周报与参考区间仅用于个人健康管理参考，不替代专业医疗诊断或诊疗建议。</text>
+  </view>
 </view>
 <voice-recorder-sheet />
+<privacy-popup />

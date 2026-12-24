@@ -1,13 +1,31 @@
 <view wx:if="{{open}}" class="mask" bindtap="onClose">
-  <view class="sheet" catchtap="">
+  <view class="sheet" catchtap="noop">
     <view class="sheet-head">
       <text class="sheet-title">上传健康截图识别</text>
       <text class="muted" bindtap="onClose">关闭</text>
     </view>
-    <text class="muted">支持 Apple Fitness、体重秤、饮食照片与体检报告截图，临时图片识别后自动删除。</text>
-    <button class="pick-btn" bindtap="onChooseMedia">选择相册截图 / 拍照</button>
+    <text class="muted">支持 Apple Fitness、体重秤、饮食照片与体检报告截图，临时图片仅用于本次识别并在云端处理后立即删除。</text>
+
+    <view class="type-row">
+      <view
+        wx:for="{{imageTypeOptions}}"
+        wx:key="value"
+        class="type-chip {{imageType === item.value ? 'active' : ''}}"
+        data-type="{{item.value}}"
+        bindtap="onSelectType"
+      >
+        {{item.label}}
+      </view>
+    </view>
+
+    <button class="pick-btn" disabled="{{loading}}" bindtap="onChooseMedia">
+      {{loading ? '正在上传并识别…' : '选择相册截图 / 拍照'}}
+    </button>
+
+    <view wx:if="{{errorText}}" class="err-banner">{{errorText}}</view>
 
     <view wx:if="{{validation}}" class="result-area">
+      <view wx:for="{{validation.warnings}}" wx:key="*this" class="err-banner">{{item}}</view>
       <view wx:for="{{validation.acceptedCandidates}}" wx:key="candidateId" class="acc-row">
         <text>{{item.label}}</text>
         <text class="strong">{{item.displayValue}}</text>
@@ -15,7 +33,13 @@
       <view wx:for="{{validation.ignoredBlocks}}" wx:key="label" class="ign-row">
         <text class="muted">已拦截：{{item.label}} — {{item.reason}}</text>
       </view>
-      <button wx:if="{{!validation.isDuplicate}}" class="save-btn" bindtap="onConfirmImport">确认导入</button>
+      <button
+        wx:if="{{!validation.isDuplicate && validation.acceptedCandidates.length > 0}}"
+        class="save-btn"
+        bindtap="onConfirmImport"
+      >
+        确认导入（{{validation.acceptedCandidates.length}} 项）
+      </button>
     </view>
   </view>
 </view>

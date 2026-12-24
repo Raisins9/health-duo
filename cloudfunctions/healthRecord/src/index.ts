@@ -1,18 +1,35 @@
 import cloud from 'wx-server-sdk';
-import type { ParsedFieldCandidate } from '@shared/schema/types';
-import { buildIdempotencyKey, generateId } from '@shared/utils/idempotency';
-import { DEFAULT_TIMEZONE, buildIsoWithTimezone, formatLocalTime } from '@shared/utils/time';
+import { computeDailySummary } from '@shared/calculations/dailySummary';
+import type { HealthRecord, ParsedFieldCandidate } from '@shared/schema/types';
+import { buildIdempotencyKey, derivePublicUserId, generateId } from '@shared/utils/idempotency';
+import {
+  DEFAULT_TIMEZONE,
+  addDaysToLocalDate,
+  buildIsoWithTimezone,
+  formatLocalDate,
+  formatLocalTime,
+} from '@shared/utils/time';
 import { assertOwnerIsolation, sanitizeRecordForLog, validateParsedCandidate } from '@shared/validation/recordValidator';
+import {
+  DEFAULT_USER_GOALS,
+  fetchAllUserRecords,
+  resolveUserDoc,
+  safeDocGet,
+} from '../../common/src/cloudHelpers';
 
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV as unknown as string });
-const db = cloud.database();
 
 export async function main(event: {
-  action: 'commit' | 'list' | 'delete';
+  action: 'commit' | 'list' | 'delete' | 'undo' | 'dailySummary';
   candidates?: ParsedFieldCandidate[];
   requestedOwnerId?: string;
   recordId?: string;
+  rawUtterance?: string;
+  imageFingerprint?: string;
   clientNonce?: string;
+  localDate?: string;
+  startDate?: string;
+  endDate?: string;
 }) {
   const { OPENID } = cloud.getWXContext();
   if (!OPENID) return { ok: false, error: '未登录' };
@@ -22,32 +39,142 @@ export async function main(event: {
     return { ok: false, error: isolation.reason };
   }
 
+  const db = cloud.database();
   const col = db.collection('health_records');
+  const publicUserId = derivePublicUserId(OPENID);
+  const userResolved = await resolveUserDoc(db, OPENID);
+  const userDocId = userResolved?.docId ?? publicUserId;
+  const userTz = typeof userResolved?.doc?.timezone === 'string' ? userResolved.doc.timezone : DEFAULT_TIMEZONE;
+
+  const sanitizePublicRecord = (r: HealthRecord): HealthRecord => ({
+    ...r,
+    ownerId: publicUserId,
+  });
 
   if (event.action === 'list') {
-    const res = await col.where({ ownerId: OPENID, deleted: false }).orderBy('occurredAt', 'desc').limit(500).get();
-    return { ok: true, records: res.data };
+    const records = (await fetchAllUserRecords(db, OPENID, {
+      startDate: event.startDate,
+      endDate: event.endDate,
+    })).map(sanitizePublicRecord);
+    return { ok: true, records };
+  }
+
+  if (event.action === 'dailySummary') {
+    const targetDate = event.localDate ?? formatLocalDate(new Date(), userTz);
+    const startDate = addDaysToLocalDate(targetDate, -30);
+    const records = (await fetchAllUserRecords(db, OPENID, { startDate, endDate: targetDate })).map(
+      sanitizePublicRecord,
+    );
+    const goals = { ...DEFAULT_USER_GOALS, ...(userResolved?.doc?.goals ?? {}) };
+    const heightCm = typeof userResolved?.doc?.heightCm === 'number' ? userResolved.doc.heightCm : 175;
+    const summary = computeDailySummary({
+      records,
+      localDate: targetDate,
+      goals,
+      heightCm,
+    });
+    return { ok: true, summary, localDate: targetDate };
   }
 
   if (event.action === 'delete' && event.recordId) {
-    const docRes = await col.where({ recordId: event.recordId }).limit(1).get();
-    if (docRes.data.length === 0) return { ok: false, error: '记录不存在' };
+    const docRes = await col.where({ recordId: event.recordId, ownerId: OPENID, deleted: false }).limit(1).get();
+    if (docRes.data.length === 0) return { ok: false, error: '记录不存在或无权操作' };
     const doc = docRes.data[0];
     const check = assertOwnerIsolation(doc.ownerId, OPENID);
     if (!check.allowed) return { ok: false, error: check.reason };
-    await col.doc(doc._id).update({ data: { deleted: true, version: (doc.version ?? 1) + 1, updatedAt: new Date().toISOString() } });
+    const nowIso = new Date().toISOString();
+
+    await db.runTransaction(async (tx) => {
+      await tx.collection('health_records').doc(String(doc._id)).update({
+        data: { deleted: true, version: (doc.version ?? 1) + 1, updatedAt: nowIso },
+      });
+      if (userResolved) {
+        await tx.collection('users').doc(userDocId).update({
+          data: { dataVersion: db.command.inc(1), updatedAt: nowIso },
+        });
+      }
+    });
     return { ok: true };
   }
 
+  if (event.action === 'undo') {
+    const latestRes = await col
+      .where({ ownerId: OPENID, deleted: false })
+      .orderBy('updatedAt', 'desc')
+      .limit(1)
+      .get();
+    if (latestRes.data.length === 0) {
+      return { ok: true, undone: false };
+    }
+    const doc = latestRes.data[0];
+    const nowIso = new Date().toISOString();
+    const prevVal = doc.meta?.previousValue;
+    const prevDisplay = doc.meta?.previousDisplayValue;
+
+    await db.runTransaction(async (tx) => {
+      if (prevVal !== undefined && prevVal !== null && (doc.version ?? 1) > 1) {
+        await tx.collection('health_records').doc(String(doc._id)).update({
+          data: {
+            value: prevVal,
+            displayValue: prevDisplay ?? doc.displayValue,
+            version: (doc.version ?? 1) + 1,
+            updatedAt: nowIso,
+            meta: { ...(doc.meta ?? {}), previousValue: null, previousDisplayValue: null },
+          },
+        });
+      } else {
+        await tx.collection('health_records').doc(String(doc._id)).update({
+          data: { deleted: true, version: (doc.version ?? 1) + 1, updatedAt: nowIso },
+        });
+      }
+      if (userResolved) {
+        await tx.collection('users').doc(userDocId).update({
+          data: { dataVersion: db.command.inc(1), updatedAt: nowIso },
+        });
+      }
+    });
+    return { ok: true, undone: true, label: String(doc.displayValue ?? doc.metricType) };
+  }
+
   if (event.action === 'commit' && Array.isArray(event.candidates)) {
+    if (event.candidates.some((c) => c.intent === 'unauthorized_partner_edit')) {
+      return { ok: false, error: '不能通过自然语言修改伴侣的数据' };
+    }
+
     const saved: string[] = [];
     const errors: string[] = [];
     let skipped = 0;
 
+    // Resolve any modify_last target doc IDs outside the transaction (CloudBase tx forbids .where())
+    const modifyTargetDocIds = new Map<string, string>();
+    for (const cand of event.candidates) {
+      if (cand.intent === 'modify_last' && cand.diff?.targetRecordId) {
+        const found = await col
+          .where({ recordId: cand.diff.targetRecordId, ownerId: OPENID, deleted: false })
+          .limit(1)
+          .get();
+        if (found.data.length > 0) {
+          modifyTargetDocIds.set(cand.diff.targetRecordId, String(found.data[0]._id));
+        }
+      }
+    }
+
+    const fpDocId = event.imageFingerprint ? `${publicUserId}_${event.imageFingerprint}` : null;
+
     await db.runTransaction(async (tx) => {
       const txCol = tx.collection('health_records');
-      const localTime = formatLocalTime(new Date(), DEFAULT_TIMEZONE);
+      const localTime = formatLocalTime(new Date(), userTz);
       const nowIso = new Date().toISOString();
+
+      // Check duplicate screenshot fingerprint atomically inside transaction via doc(id)
+      if (fpDocId) {
+        const existingFp = await safeDocGet(tx.collection('import_fingerprints'), fpDocId);
+        if (existingFp) {
+          skipped += event.candidates!.length;
+          errors.push('检测到重复截图指纹，已阻止重复导入');
+          return;
+        }
+      }
 
       for (let i = 0; i < event.candidates!.length; i++) {
         const cand = event.candidates![i];
@@ -56,6 +183,33 @@ export async function main(event: {
           errors.push(...validation.issues.filter((x) => x.severity === 'error').map((x) => x.message));
           continue;
         }
+
+        // Transactional modify_last using doc(id)
+        if (cand.intent === 'modify_last' && cand.diff?.targetRecordId) {
+          const targetDocId = modifyTargetDocIds.get(cand.diff.targetRecordId);
+          if (targetDocId) {
+            const targetDoc = await safeDocGet(txCol, targetDocId);
+            if (targetDoc && targetDoc.ownerId === OPENID && !targetDoc.deleted) {
+              await txCol.doc(targetDocId).update({
+                data: {
+                  value: cand.value,
+                  displayValue: cand.displayValue,
+                  version: (targetDoc.version ?? 1) + 1,
+                  updatedAt: nowIso,
+                  meta: {
+                    ...(targetDoc.meta ?? {}),
+                    rawUtterance: event.rawUtterance,
+                    previousValue: targetDoc.value,
+                    previousDisplayValue: targetDoc.displayValue,
+                  },
+                },
+              });
+              saved.push(String(targetDoc.recordId));
+              continue;
+            }
+          }
+        }
+
         const idemKey = buildIdempotencyKey({
           ownerId: OPENID,
           metricType: cand.metricType,
@@ -64,12 +218,16 @@ export async function main(event: {
           entryMode: cand.entryMode,
           clientNonce: event.clientNonce ? `${event.clientNonce}_${i}` : undefined,
         });
-        const dup = await txCol.where({ ownerId: OPENID, idempotencyKey: idemKey, deleted: false }).limit(1).get();
-        if (dup.data.length > 0) {
+
+        // Use deterministic _id = `${publicUserId}_${idemKey}` for transactional idempotency without .where()
+        const recordDocId = `${publicUserId}_${idemKey}`;
+        const existing = await safeDocGet(txCol, recordDocId);
+        if (existing && !existing.deleted) {
           skipped++;
           continue;
         }
-        const record = {
+
+        const record: HealthRecord = {
           recordId: generateId('rec'),
           ownerId: OPENID, // Server-enforced ownerId
           metricType: cand.metricType,
@@ -77,31 +235,49 @@ export async function main(event: {
           value: cand.value,
           unit: cand.unit,
           displayValue: cand.displayValue,
-          occurredAt: buildIsoWithTimezone(cand.localDate, localTime, DEFAULT_TIMEZONE),
+          occurredAt: buildIsoWithTimezone(cand.localDate, localTime, userTz),
           localDate: cand.localDate,
-          timezone: DEFAULT_TIMEZONE,
+          timezone: userTz,
           source: cand.source,
           confidence: cand.confidence,
           idempotencyKey: idemKey,
           entryMode: cand.entryMode,
+          meta: {
+            rawUtterance: event.rawUtterance,
+            measurementSource: cand.measurementSource,
+            imageFingerprint: event.imageFingerprint,
+            lowConfidenceReason: cand.lowConfidenceReason,
+          },
           deleted: false,
           createdAt: nowIso,
           updatedAt: nowIso,
-          version: 1,
+          version: existing ? (existing.version ?? 1) + 1 : 1,
         };
-        await txCol.add({ data: record });
+
+        await txCol.doc(recordDocId).set({ data: record as unknown as Record<string, unknown> });
         saved.push(record.recordId);
-        // Log sanitized metadata only (never health values)
+        // Log sanitized metadata only (never health values or raw utterance)
         console.log('[healthRecord] committed', JSON.stringify(sanitizeRecordForLog(record)));
       }
-      if (saved.length > 0) {
-        await tx.collection('users').where({ openId: OPENID }).update({
-          data: { dataVersion: db.command.inc(1) },
+
+      if (fpDocId && saved.length > 0) {
+        await tx.collection('import_fingerprints').doc(fpDocId).set({
+          data: {
+            ownerId: OPENID,
+            fingerprint: event.imageFingerprint,
+            createdAt: nowIso,
+          },
+        });
+      }
+
+      if (saved.length > 0 && userResolved) {
+        await tx.collection('users').doc(userDocId).update({
+          data: { dataVersion: db.command.inc(1), updatedAt: nowIso },
         });
       }
     });
 
-    return { ok: true, savedIds: saved, duplicateSkipped: skipped, errors };
+    return { ok: errors.length === 0 || saved.length > 0, savedIds: saved, duplicateSkipped: skipped, errors };
   }
 
   return { ok: false, error: '不支持的操作类型' };

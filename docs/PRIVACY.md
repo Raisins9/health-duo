@@ -19,6 +19,7 @@
 | --- | --- | --- |
 | `wx.getRecorderManager` / 录音权限 (`scope.record`) | 仅用于按住/点击麦克风输入健康记录并转为文字 | 用户主动点击或按住中央语音按钮 |
 | `wx.chooseMedia` / 选中的照片 | 仅用于识别 Apple Fitness、体重秤、饮食或体检报告截图 | 用户主动点击「上传截图」 |
+| `wx.setClipboardData` / 写入剪贴板 | 仅用于用户主动导出个人 JSON / CSV 健康数据备份 | 用户在「我的」中主动点击导出备份 |
 | `wx.requestSubscribeMessage` | 用于发送体检复查提醒或温和习惯提醒（可选） | 用户在「我的」中主动开启提醒 |
 | 微信登录（云开发 `OPENID`） | 用于区分夫妻双方身份并严格隔离个人健康数据 | 首次进入小程序 |
 

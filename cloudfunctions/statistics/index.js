@@ -366,28 +366,101 @@ function computeWorkModeComparison(params) {
   };
 }
 
+// shared/utils/idempotency.ts
+function computeSimpleHash(input) {
+  let h1 = 2166136261;
+  let h2 = 16777619;
+  for (let i = 0; i < input.length; i++) {
+    const ch = input.charCodeAt(i);
+    h1 ^= ch;
+    h1 = Math.imul(h1, 16777619);
+    h2 ^= ch ^ i;
+    h2 = Math.imul(h2, 2246822507);
+  }
+  const part1 = (h1 >>> 0).toString(16).padStart(8, "0");
+  const part2 = (h2 >>> 0).toString(16).padStart(8, "0");
+  return `${part1}${part2}`;
+}
+function derivePublicUserId(openId) {
+  return `usr_${computeSimpleHash(`health_duo_uid_v1|${openId}`)}`;
+}
+
+// cloudfunctions/common/src/cloudHelpers.ts
+async function safeDocGet(col, docId) {
+  try {
+    const res = await col.doc(docId).get();
+    return res?.data ?? null;
+  } catch (err) {
+    const msg = String(err?.message ?? err?.errMsg ?? err ?? "");
+    if (msg.includes("does not exist") || msg.includes("not exist") || msg.includes("not found") || msg.includes("DOCUMENT_NOT_FOUND") || err?.errCode === -502005) {
+      return null;
+    }
+    throw err;
+  }
+}
+async function resolveUserDoc(db, openId) {
+  const deterministicId = derivePublicUserId(openId);
+  const direct = await safeDocGet(db.collection("users"), deterministicId);
+  if (direct) {
+    return { docId: deterministicId, doc: direct };
+  }
+  const legacy = await db.collection("users").where({ openId }).limit(1).get();
+  if (legacy.data.length > 0) {
+    return { docId: String(legacy.data[0]._id), doc: legacy.data[0] };
+  }
+  return null;
+}
+async function fetchAllUserRecords(db, openId, options) {
+  const pageSize = 1e3;
+  const all = [];
+  let skip = 0;
+  const query = { ownerId: openId, deleted: false };
+  if (options?.startDate && options?.endDate) {
+    query.localDate = db.command.and(db.command.gte(options.startDate), db.command.lte(options.endDate));
+  } else if (options?.startDate) {
+    query.localDate = db.command.gte(options.startDate);
+  } else if (options?.endDate) {
+    query.localDate = db.command.lte(options.endDate);
+  }
+  while (true) {
+    const res = await db.collection("health_records").where(query).orderBy("occurredAt", "desc").skip(skip).limit(pageSize).get();
+    const batch = res.data ?? [];
+    all.push(...batch);
+    if (batch.length < pageSize) break;
+    skip += batch.length;
+    if (skip >= 5e4) break;
+  }
+  return all;
+}
+
 // cloudfunctions/statistics/src/index.ts
 import_wx_server_sdk.default.init({ env: import_wx_server_sdk.default.DYNAMIC_CURRENT_ENV });
-var db = import_wx_server_sdk.default.database();
 async function main(event) {
   const { OPENID } = import_wx_server_sdk.default.getWXContext();
   if (!OPENID) return { ok: false, error: "\u672A\u767B\u5F55" };
-  const userRes = await db.collection("users").where({ openId: OPENID }).limit(1).get();
-  const dataVersion = userRes.data[0]?.dataVersion ?? 1;
-  const cacheKey = `${event.metricType ?? "wm"}:${event.startDate}:${event.endDate}:v${dataVersion}`;
-  const cached = await db.collection("stats_cache").where({ ownerId: OPENID, cacheKey }).limit(1).get();
-  if (cached.data.length > 0) {
-    return { ok: true, cached: true, data: cached.data[0].payload };
+  if (!event.startDate || !event.endDate) return { ok: false, error: "\u7F3A\u5C11\u8D77\u6B62\u65E5\u671F\u53C2\u6570" };
+  const db = import_wx_server_sdk.default.database();
+  const userResolved = await resolveUserDoc(db, OPENID);
+  const dataVersion = typeof userResolved?.doc?.dataVersion === "number" ? userResolved.doc.dataVersion : 1;
+  const modePrefix = event.includeWorkMode ? "wm" : `trend:${event.metricType ?? "weight"}`;
+  const cacheKey = `${modePrefix}:${event.startDate}:${event.endDate}:v${dataVersion}`;
+  const cacheDocId = `${derivePublicUserId(OPENID)}_${computeSimpleHash(cacheKey)}`;
+  const cached = await safeDocGet(db.collection("stats_cache"), cacheDocId);
+  if (cached && cached.ownerId === OPENID && cached.cacheKey === cacheKey) {
+    return { ok: true, cached: true, data: cached.payload };
   }
-  const recRes = await db.collection("health_records").where({ ownerId: OPENID, deleted: false }).limit(1e3).get();
-  const records = recRes.data;
+  const queryStart = addDaysToLocalDate(event.startDate, -6);
+  const records = await fetchAllUserRecords(db, OPENID, {
+    startDate: queryStart,
+    endDate: event.endDate
+  });
   const payload = event.includeWorkMode ? computeWorkModeComparison({ records, startDate: event.startDate, endDate: event.endDate }) : computeTrendSeries({
     records,
     metricType: event.metricType ?? "weight",
     startDate: event.startDate,
     endDate: event.endDate
   });
-  await db.collection("stats_cache").add({
+  await db.collection("stats_cache").doc(cacheDocId).set({
     data: { ownerId: OPENID, cacheKey, payload, createdAt: (/* @__PURE__ */ new Date()).toISOString() }
   });
   return { ok: true, cached: false, data: payload };

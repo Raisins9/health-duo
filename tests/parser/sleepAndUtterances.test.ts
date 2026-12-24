@@ -40,7 +40,38 @@ describe('Rule-based natural language extraction (all 13 prompt utterances)', ()
     expect(sl.wakeTime).toBe('08:00');
     expect(sl.sleepKind).toBe('in_bed');
     expect(sl.crossMidnight).toBe(true);
+    expect(res.candidates[0].localDate).toBe('2026-12-23');
     expect(res.candidates[0].displayValue).toContain('卧床时长');
+  });
+
+  it('parses 昨晚十一点 / 昨晚十点半 / 昨晚一点半 / HH:mm and attributes past sleep dates accurately (P0-5)', () => {
+    const s11 = parseHealthInputRuleBased('昨晚十一点睡的，早上七点起床', { referenceDate: ref });
+    expect(s11.candidates).toHaveLength(1);
+    expect((s11.candidates[0].value as SleepValue).bedTime).toBe('23:00');
+    expect((s11.candidates[0].value as SleepValue).wakeTime).toBe('07:00');
+    expect((s11.candidates[0].value as SleepValue).durationMinutes).toBe(480);
+    expect(s11.candidates[0].localDate).toBe('2026-12-23');
+
+    const s1030 = parseHealthInputRuleBased('昨晚十点半睡的，早上七点起床', { referenceDate: ref });
+    expect((s1030.candidates[0].value as SleepValue).bedTime).toBe('22:30');
+    expect((s1030.candidates[0].value as SleepValue).durationMinutes).toBe(510);
+
+    const s0130 = parseHealthInputRuleBased('昨晚一点半睡的，早上八点起床', { referenceDate: ref });
+    expect((s0130.candidates[0].value as SleepValue).bedTime).toBe('01:30');
+    expect((s0130.candidates[0].value as SleepValue).durationMinutes).toBe(390);
+
+    const sColon = parseHealthInputRuleBased('昨晚23:30睡的，早上7:15起床', { referenceDate: ref });
+    expect((sColon.candidates[0].value as SleepValue).bedTime).toBe('23:30');
+    expect((sColon.candidates[0].value as SleepValue).wakeTime).toBe('07:15');
+    expect((sColon.candidates[0].value as SleepValue).durationMinutes).toBe(465);
+
+    const prevNight = parseHealthInputRuleBased('前天晚上11点睡的，昨天早上7点起床', { referenceDate: ref });
+    expect((prevNight.candidates[0].value as SleepValue).durationMinutes).toBe(480);
+    expect(prevNight.candidates[0].localDate).toBe('2026-12-22');
+
+    const qianwan = parseHealthInputRuleBased('前晚11点睡的，早上7点起床', { referenceDate: ref });
+    expect((qianwan.candidates[0].value as SleepValue).durationMinutes).toBe(480);
+    expect(qianwan.candidates[0].localDate).toBe('2026-12-22');
   });
 
   it('splits breakfast, lunch, and dinner automatically with estimated mark', () => {
