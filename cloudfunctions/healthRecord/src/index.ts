@@ -25,7 +25,6 @@ export async function main(event: {
   requestedOwnerId?: string;
   recordId?: string;
   rawUtterance?: string;
-  imageFingerprint?: string;
   clientNonce?: string;
   localDate?: string;
   startDate?: string;
@@ -52,10 +51,12 @@ export async function main(event: {
   });
 
   if (event.action === 'list') {
-    const records = (await fetchAllUserRecords(db, OPENID, {
-      startDate: event.startDate,
-      endDate: event.endDate,
-    })).map(sanitizePublicRecord);
+    const records = (
+      await fetchAllUserRecords(db, OPENID, {
+        startDate: event.startDate,
+        endDate: event.endDate,
+      })
+    ).map(sanitizePublicRecord);
     return { ok: true, records };
   }
 
@@ -145,7 +146,6 @@ export async function main(event: {
     const errors: string[] = [];
     let skipped = 0;
 
-    // Resolve any modify_last target doc IDs outside the transaction (CloudBase tx forbids .where())
     const modifyTargetDocIds = new Map<string, string>();
     for (const cand of event.candidates) {
       if (cand.intent === 'modify_last' && cand.diff?.targetRecordId) {
@@ -159,22 +159,10 @@ export async function main(event: {
       }
     }
 
-    const fpDocId = event.imageFingerprint ? `${publicUserId}_${event.imageFingerprint}` : null;
-
     await db.runTransaction(async (tx) => {
       const txCol = tx.collection('health_records');
       const localTime = formatLocalTime(new Date(), userTz);
       const nowIso = new Date().toISOString();
-
-      // Check duplicate screenshot fingerprint atomically inside transaction via doc(id)
-      if (fpDocId) {
-        const existingFp = await safeDocGet(tx.collection('import_fingerprints'), fpDocId);
-        if (existingFp) {
-          skipped += event.candidates!.length;
-          errors.push('检测到重复截图指纹，已阻止重复导入');
-          return;
-        }
-      }
 
       for (let i = 0; i < event.candidates!.length; i++) {
         const cand = event.candidates![i];
@@ -184,7 +172,6 @@ export async function main(event: {
           continue;
         }
 
-        // Transactional modify_last using doc(id)
         if (cand.intent === 'modify_last' && cand.diff?.targetRecordId) {
           const targetDocId = modifyTargetDocIds.get(cand.diff.targetRecordId);
           if (targetDocId) {
@@ -219,7 +206,6 @@ export async function main(event: {
           clientNonce: event.clientNonce ? `${event.clientNonce}_${i}` : undefined,
         });
 
-        // Use deterministic _id = `${publicUserId}_${idemKey}` for transactional idempotency without .where()
         const recordDocId = `${publicUserId}_${idemKey}`;
         const existing = await safeDocGet(txCol, recordDocId);
         if (existing && !existing.deleted) {
@@ -229,7 +215,7 @@ export async function main(event: {
 
         const record: HealthRecord = {
           recordId: generateId('rec'),
-          ownerId: OPENID, // Server-enforced ownerId
+          ownerId: OPENID,
           metricType: cand.metricType,
           category: cand.category,
           value: cand.value,
@@ -245,7 +231,6 @@ export async function main(event: {
           meta: {
             rawUtterance: event.rawUtterance,
             measurementSource: cand.measurementSource,
-            imageFingerprint: event.imageFingerprint,
             lowConfidenceReason: cand.lowConfidenceReason,
           },
           deleted: false,
@@ -256,18 +241,7 @@ export async function main(event: {
 
         await txCol.doc(recordDocId).set({ data: record as unknown as Record<string, unknown> });
         saved.push(record.recordId);
-        // Log sanitized metadata only (never health values or raw utterance)
         console.log('[healthRecord] committed', JSON.stringify(sanitizeRecordForLog(record)));
-      }
-
-      if (fpDocId && saved.length > 0) {
-        await tx.collection('import_fingerprints').doc(fpDocId).set({
-          data: {
-            ownerId: OPENID,
-            fingerprint: event.imageFingerprint,
-            createdAt: nowIso,
-          },
-        });
       }
 
       if (saved.length > 0 && userResolved) {

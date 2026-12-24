@@ -1,13 +1,14 @@
 import { apiClient } from '../../services/apiClient';
 import { privacyService } from '../../services/privacyService';
-import { requestReviewReminderSubscription } from '../../services/subscribeService';
+import { requestHabitReminderSubscription } from '../../services/subscribeService';
 import { SHARE_PERMISSION_LABELS } from '../../shared/schema/jsonSchema';
-import type { SharePermissionKey, UserProfile } from '../../shared/schema/types';
+import type { AchievementSummary, SharePermissionKey, UserProfile } from '../../shared/schema/types';
 
 Page({
   data: {
     configError: '',
     user: null as UserProfile | null,
+    achievements: null as AchievementSummary | null,
     permItems: [] as Array<{ key: SharePermissionKey; label: string; enabled: boolean }>,
   },
   onShow() {
@@ -21,6 +22,7 @@ Page({
       this.setData({
         configError: '尚未配置云开发环境 ID（CLOUD_ENV_ID），请完成 CloudBase 配置后管理个人设置。',
         user: null,
+        achievements: null,
         permItems: [],
       });
       return;
@@ -28,13 +30,16 @@ Page({
 
     this.setData({ configError: '' });
     try {
-      const u = await apiClient.ensureAuth();
+      const [u, achievements] = await Promise.all([
+        apiClient.ensureAuth(),
+        apiClient.getAchievements().catch(() => null),
+      ]);
       const permItems = (Object.keys(SHARE_PERMISSION_LABELS) as SharePermissionKey[]).map((key) => ({
         key,
         label: SHARE_PERMISSION_LABELS[key],
         enabled: Boolean(u.sharePermissions[key]),
       }));
-      this.setData({ user: u, permItems });
+      this.setData({ user: u, achievements, permItems });
     } catch (err: any) {
       this.setData({ configError: err?.message ?? '加载用户信息失败' });
     }
@@ -50,44 +55,8 @@ Page({
       await this.loadData();
     }
   },
-  async onToggleAi(e: WechatMiniprogram.CustomEvent) {
-    const enabled = Boolean(e.detail.value);
-    if (enabled) {
-      wx.showModal({
-        title: 'AI 辅助识别授权说明',
-        content:
-          '开启后，仅在本地规则无法完全识别或你主动上传截图时，才会将脱敏后的记录文本或临时截图发送至云端 AI 服务；不会发送 OpenID、真实姓名或医院全称，临时图片识别后即刻删除。可随时关闭。',
-        confirmText: '同意并开启',
-        cancelText: '暂不开启',
-        success: async (res) => {
-          if (!res.confirm) {
-            await this.loadData();
-            return;
-          }
-          try {
-            await apiClient.setAiEnabled(true);
-            await this.loadData();
-            wx.showToast({ title: '已开启 AI 辅助识别', icon: 'success' });
-          } catch (err: any) {
-            wx.showToast({ title: err?.message ?? '开启失败', icon: 'none' });
-            await this.loadData();
-          }
-        },
-      });
-      return;
-    }
-
-    try {
-      await apiClient.setAiEnabled(false);
-      await this.loadData();
-      wx.showToast({ title: '已关闭 AI 服务（规则解析仍可用）', icon: 'none' });
-    } catch (err: any) {
-      wx.showToast({ title: err?.message ?? '关闭失败', icon: 'none' });
-      await this.loadData();
-    }
-  },
   async onSubscribeReminder() {
-    const res = await requestReviewReminderSubscription();
+    const res = await requestHabitReminderSubscription();
     wx.showToast({ title: res.message, icon: 'none' });
   },
   onOpenPrivacyContract() {
@@ -137,7 +106,7 @@ Page({
               } catch {
                 // ignore storage cleanup errors
               }
-              this.setData({ user: null, permItems: [] });
+              this.setData({ user: null, achievements: null, permItems: [] });
               wx.showToast({ title: '已永久删除全部数据', icon: 'success' });
             } catch (err: any) {
               wx.showToast({ title: err?.message ?? '删除失败，请重试', icon: 'none' });

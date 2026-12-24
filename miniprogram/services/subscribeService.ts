@@ -1,17 +1,17 @@
 /**
- * 微信订阅消息真实封装：
+ * 微信订阅消息真实封装（仅用于温和习惯与周报回顾提醒，非医疗通知）：
  * 严格遵守微信授权机制；未配置模板或用户拒绝时，降级为小程序内待办提醒，绝不伪造已发送状态。
  */
 export const SUBSCRIBE_TEMPLATE_IDS = {
-  reviewReminder: '', // 在微信公众平台申请后填入
+  weeklyHabitReminder: '', // 在微信公众平台申请后按需填入
 };
 
-export function requestReviewReminderSubscription(): Promise<{
+export function requestHabitReminderSubscription(): Promise<{
   authorized: boolean;
   channel: 'subscribe_message' | 'in_app_todo';
   message: string;
 }> {
-  const tmplId = SUBSCRIBE_TEMPLATE_IDS.reviewReminder;
+  const tmplId = SUBSCRIBE_TEMPLATE_IDS.weeklyHabitReminder;
   if (!tmplId || typeof wx === 'undefined' || !wx.requestSubscribeMessage) {
     return Promise.resolve({
       authorized: false,
@@ -29,7 +29,7 @@ export function requestReviewReminderSubscription(): Promise<{
           resolve({
             authorized: true,
             channel: 'subscribe_message',
-            message: '已取得一次微信订阅授权，到期后按规则提醒。',
+            message: '已取得一次微信订阅授权，到期后温和提醒。',
           });
         } else {
           resolve({

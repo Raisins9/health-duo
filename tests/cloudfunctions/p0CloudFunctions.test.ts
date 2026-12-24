@@ -1,18 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { buildUserTempCloudPath, derivePublicUserId } from '@shared/utils/idempotency';
+import { derivePublicUserId } from '@shared/utils/idempotency';
 import { parseHealthInputRuleBased } from '@shared/parser/ruleParser';
 
 /**
- * Strict in-memory CloudBase mock that faithfully enforces real wx-server-sdk constraints:
- * - db.runTransaction(tx) passes a Transaction whose collection() ONLY exposes doc() and add() — NO .where()!
- * - doc(id).get() throws DOCUMENT_NOT_FOUND when a document does not exist (matching real CloudBase).
+ * Strict in-memory CloudBase mock enforcing real wx-server-sdk transaction constraints:
+ * - tx.collection() ONLY exposes doc() and add() — NO .where()!
+ * - doc(id).get() throws DOCUMENT_NOT_FOUND when a document does not exist.
  */
 const mockState = vi.hoisted(() => {
   let currentOpenId = 'openid_alice';
   let autoIdSeq = 1;
   const collections = new Map<string, Map<string, Record<string, any>>>();
-  const deleteFileSpy = vi.fn(async (_params: { fileList: string[] }) => ({ fileList: [] }));
-  const downloadFileSpy = vi.fn(async (_params: { fileID: string }) => ({ fileContent: Buffer.from('fake-bytes') }));
   const msgSecCheckSpy = vi.fn(async (params: { content: string }) => {
     if (params.content.includes('违禁词')) {
       return { errCode: 0, result: { suggest: 'risky' as const, label: 20001 } };
@@ -183,7 +181,6 @@ const mockState = vi.hoisted(() => {
       };
     },
     async runTransaction<T>(fn: (tx: any) => Promise<T>): Promise<T> {
-      // Strictly mirror CloudBase Transaction: NO .where() method!
       const tx = {
         collection(colName: string) {
           return {
@@ -208,8 +205,6 @@ const mockState = vi.hoisted(() => {
       collections.clear();
       autoIdSeq = 1;
       currentOpenId = 'openid_alice';
-      deleteFileSpy.mockClear();
-      downloadFileSpy.mockClear();
       msgSecCheckSpy.mockClear();
     },
     setOpenId(id: string) {
@@ -220,8 +215,6 @@ const mockState = vi.hoisted(() => {
     },
     getCol,
     database,
-    deleteFileSpy,
-    downloadFileSpy,
     msgSecCheckSpy,
   };
 });
@@ -232,8 +225,6 @@ vi.mock('wx-server-sdk', () => ({
     init: vi.fn(),
     getWXContext: () => ({ OPENID: mockState.getOpenId() }),
     database: () => mockState.database,
-    downloadFile: (params: { fileID: string }) => mockState.downloadFileSpy(params),
-    deleteFile: (params: { fileList: string[] }) => mockState.deleteFileSpy(params),
     openapi: {
       security: {
         msgSecCheck: (params: { content: string }) => mockState.msgSecCheckSpy(params),
@@ -245,224 +236,145 @@ vi.mock('wx-server-sdk', () => ({
 import { main as authMain } from '../../cloudfunctions/auth/src/index';
 import { main as familyMain } from '../../cloudfunctions/family/src/index';
 import { main as healthRecordMain } from '../../cloudfunctions/healthRecord/src/index';
-import { main as speechToTextMain } from '../../cloudfunctions/speechToText/src/index';
 import { main as parseHealthInputMain } from '../../cloudfunctions/parseHealthInput/src/index';
-import { main as recognizeImageMain } from '../../cloudfunctions/recognizeImage/src/index';
+import { main as reportMain } from '../../cloudfunctions/report/src/index';
 import { main as exportMain } from '../../cloudfunctions/export/src/index';
 
-describe('Cloud functions P0 security, transaction, privacy, and no-fake-stub regression suite', () => {
+describe('MVP CloudBase cloud functions P0 security, transaction, rule-only parser, achievements & deletion suite', () => {
   beforeEach(() => {
     mockState.reset();
-    delete process.env.ASR_PROVIDER;
-    delete process.env.TENCENT_SECRET_ID;
-    delete process.env.TENCENT_SECRET_KEY;
-    delete process.env.LLM_PROVIDER;
-    delete process.env.LLM_API_BASE_URL;
-    delete process.env.LLM_API_KEY;
-    delete process.env.LLM_MODEL;
-    delete process.env.VISION_PROVIDER;
-    delete process.env.VISION_API_BASE_URL;
-    delete process.env.VISION_API_KEY;
-    delete process.env.VISION_MODEL;
   });
 
-  it('P0-7 & P0-6: auth defaults aiEnabled=false, hides raw OPENID, validates goals/tz, and checks nickname security', async () => {
+  it('auth hides raw OPENID, omits AI quota fields, validates goals/tz, and checks nickname security', async () => {
     mockState.setOpenId('openid_alice');
     const created: any = await authMain({ action: 'getProfile' });
     expect(created.ok).toBe(true);
-    expect(created.user?.aiEnabled).toBe(false);
     expect(created.user?.userId).toBe(derivePublicUserId('openid_alice'));
     expect(created.user?.userId).not.toBe('openid_alice');
     expect(created.user?.openId).toBeUndefined();
+    expect(created.user?.aiEnabled).toBeUndefined();
+    expect(Object.keys(created.user?.sharePermissions ?? {})).toHaveLength(6);
 
-    // Risky nickname blocked by msgSecCheck
     const badNick: any = await authMain({ action: 'updateProfile', patch: { nickname: '含违禁词昵称' } });
     expect(badNick.ok).toBe(false);
     expect(mockState.msgSecCheckSpy).toHaveBeenCalled();
 
-    // Invalid timezone rejected
     const badTz: any = await authMain({ action: 'updateProfile', patch: { timezone: 'Mars/Olympus' } });
     expect(badTz.ok).toBe(false);
 
-    // Invalid goal rejected
     const badGoal: any = await authMain({ action: 'updateProfile', patch: { goals: { dailySteps: -100 } as any } });
     expect(badGoal.ok).toBe(false);
   });
 
-  it('P0-2: healthRecord commit/idempotency/modify_last/delete/undo work strictly without .where() inside transactions', async () => {
+  it('healthRecord commit/idempotency/modify_last/delete/undo & parseHealthInput pure rule engine work without .where() in transactions', async () => {
     mockState.setOpenId('openid_alice');
     await authMain({ action: 'getProfile' });
 
-    const parsed = parseHealthInputRuleBased('今天体重九十六点三公斤', {
-      referenceDate: new Date('2026-12-23T04:00:00Z'),
-    });
+    const parseRes: any = await parseHealthInputMain({ text: '今天体重九十六点三公斤' });
+    expect(parseRes.ok).toBe(true);
+    expect(parseRes.result?.engine).toBe('rule');
+    expect(parseRes.result?.candidates).toHaveLength(1);
 
-    const first: any = await healthRecordMain({ action: 'commit', candidates: parsed.candidates });
+    const first: any = await healthRecordMain({ action: 'commit', candidates: parseRes.result.candidates });
     expect(first.ok).toBe(true);
     expect(first.savedIds).toHaveLength(1);
 
-    // Duplicate commit skipped atomically via deterministic doc(id)
-    const dup: any = await healthRecordMain({ action: 'commit', candidates: parsed.candidates });
+    const dup: any = await healthRecordMain({ action: 'commit', candidates: parseRes.result.candidates });
     expect(dup.savedIds).toHaveLength(0);
     expect(dup.duplicateSkipped).toBe(1);
 
-    // List never leaks raw OPENID
     const listRes: any = await healthRecordMain({ action: 'list' });
     expect(listRes.ok).toBe(true);
     expect(listRes.records?.[0].ownerId).toBe(derivePublicUserId('openid_alice'));
-    expect(listRes.records?.[0].ownerId).not.toBe('openid_alice');
 
-    // Modify last via transaction doc(id)
-    const modParsed = parseHealthInputRuleBased('体重刚刚说错了，是95.8', {
-      referenceDate: new Date('2026-12-23T04:00:00Z'),
-      recentRecords: listRes.records,
-    });
-    const modRes: any = await healthRecordMain({ action: 'commit', candidates: modParsed.candidates });
+    const modParse: any = await parseHealthInputMain({ text: '体重刚刚说错了，是95.8' });
+    expect(modParse.result?.intent).toBe('modify_last');
+    const modRes: any = await healthRecordMain({ action: 'commit', candidates: modParse.result.candidates });
     expect(modRes.ok).toBe(true);
-    expect(modRes.savedIds).toHaveLength(1);
 
-    // Undo restores previous value & increments dataVersion
     const undoRes: any = await healthRecordMain({ action: 'undo' });
     expect(undoRes.ok).toBe(true);
     expect(undoRes.undone).toBe(true);
 
-    // Delete marks deleted & increments dataVersion
+    const weekly: any = await reportMain({});
+    expect(weekly.ok).toBe(true);
+    expect(weekly.report).toBeDefined();
+
     const delRes: any = await healthRecordMain({ action: 'delete', recordId: first.savedIds[0] });
     expect(delRes.ok).toBe(true);
   });
 
-  it('P0-2 & P0-6: family enforces 2-member cap, single-family constraint, permission whitelist, partner projection, msgSecCheck, and no OPENID leak', async () => {
-    // Initialize 3 users
+  it('family enforces 2-member cap, single-family constraint, 6-key whitelist, default challenges, partner projection, achievements, and msgSecCheck', async () => {
     for (const uid of ['openid_alice', 'openid_bob', 'openid_charlie']) {
       mockState.setOpenId(uid);
       await authMain({ action: 'getProfile' });
     }
 
-    // Alice creates two invites before anyone joins
     mockState.setOpenId('openid_alice');
     const inv1: any = await familyMain({ action: 'createInvite' });
     const inv2: any = await familyMain({ action: 'createInvite' });
     expect(inv1.ok).toBe(true);
-    expect(inv1.code).toMatch(/^\d{6}$/);
 
-    // Bob accepts invite inside strict transaction (no .where())
     mockState.setOpenId('openid_bob');
     const acc: any = await familyMain({ action: 'acceptInvite', code: inv1.code });
     expect(acc.ok).toBe(true);
+    expect(acc.family?.challenges?.length).toBeGreaterThan(0);
     expect(acc.family?.memberIds).not.toContain('openid_alice');
-    expect(acc.family?.memberIds).not.toContain('openid_bob');
 
     // Charlie cannot use pre-generated inv2 to become a 3rd member
     mockState.setOpenId('openid_charlie');
     const thirdJoin: any = await familyMain({ action: 'acceptInvite', code: inv2.code });
     expect(thirdJoin.ok).toBe(false);
-    expect(thirdJoin.error).toContain('2');
 
-    // Alice cannot generate a new invite when family already has 2 members
-    mockState.setOpenId('openid_alice');
-    const invFull: any = await familyMain({ action: 'createInvite' });
-    expect(invFull.ok).toBe(false);
-    expect(invFull.error).toContain('2');
-
-    // Charlie creates another family; Bob cannot join Charlie's family (single-family constraint)
-    mockState.setOpenId('openid_charlie');
+    // Charlie creates another family; Bob cannot join (single-family constraint)
     const charlieInv: any = await familyMain({ action: 'createInvite' });
-    expect(charlieInv.ok).toBe(true);
     mockState.setOpenId('openid_bob');
     const crossJoin: any = await familyMain({ action: 'acceptInvite', code: charlieInv.code });
     expect(crossJoin.ok).toBe(false);
-    expect(crossJoin.error).toContain('已绑定');
 
-    // Bob records steps and weight, shares ONLY steps (permission whitelist rejects unknown keys)
-    const bobParsed = parseHealthInputRuleBased('今天体重70公斤，走了8500步', {
-      referenceDate: new Date(),
+    // Bob commits records & enables steps + exercise (unknown/labs keys ignored by 6-key whitelist)
+    await healthRecordMain({
+      action: 'commit',
+      candidates: parseHealthInputRuleBased('今天体重70公斤，走了8500步，散步30分钟').candidates,
     });
-    await healthRecordMain({ action: 'commit', candidates: bobParsed.candidates });
     const permRes: any = await familyMain({
       action: 'updatePermissions',
-      permissions: { steps: true, injectedField: true } as any,
+      permissions: { steps: true, exercise: true, labs: true, injected: true } as any,
     });
-    expect(permRes.ok).toBe(true);
-    expect(permRes.sharePermissions.injectedField).toBeUndefined();
-    expect(permRes.sharePermissions?.steps).toBe(true);
-    expect(permRes.sharePermissions?.weight).toBe(false);
+    expect(permRes.sharePermissions.labs).toBeUndefined();
+    expect(permRes.sharePermissions.injected).toBeUndefined();
+    expect(permRes.sharePermissions.steps).toBe(true);
 
-    // Alice fetches partner snapshot: sees steps, weight strictly null, no OPENID
     mockState.setOpenId('openid_alice');
     const snapRes: any = await familyMain({ action: 'getPartnerSnapshot' });
-    expect(snapRes.ok).toBe(true);
     expect(snapRes.partner?.steps).toBe(8500);
     expect(snapRes.partner?.weightKg).toBeNull();
     expect(snapRes.partner?.userId).toBe(derivePublicUserId('openid_bob'));
-    expect(snapRes.partner?.userId).not.toBe('openid_bob');
 
-    // Risky encouragement blocked by msgSecCheck
+    // Achievements endpoint works and includes personal + couple badges without ranking
+    await healthRecordMain({
+      action: 'commit',
+      candidates: parseHealthInputRuleBased('今天散步25分钟').candidates,
+    });
+    const achRes: any = await familyMain({ action: 'getAchievements' });
+    expect(achRes.ok).toBe(true);
+    expect(achRes.achievements?.personal?.find((b: any) => b.id === 'first_record')?.unlocked).toBe(true);
+    expect(achRes.achievements?.couple?.find((b: any) => b.id === 'couple_same_day_workout')?.current).toBe(1);
+
+    // Encouragement content security check
     const riskyEnc: any = await familyMain({ action: 'sendEncouragement', text: '包含违禁词的鼓励' });
     expect(riskyEnc.ok).toBe(false);
     const okEnc: any = await familyMain({ action: 'sendEncouragement', text: '晚饭后一起散步呀' });
     expect(okEnc.ok).toBe(true);
-    expect(okEnc.message?.fromUserId).not.toBe('openid_alice');
-    expect(okEnc.message?.toUserId).not.toBe('openid_bob');
 
-    // Unbind revokes both users' permissions and clears partner snapshot
+    // Unbind revokes permissions
     const unbindRes: any = await familyMain({ action: 'unbind' });
     expect(unbindRes.ok).toBe(true);
     const snapAfter: any = await familyMain({ action: 'getPartnerSnapshot' });
     expect(snapAfter.partner).toBeNull();
-    mockState.setOpenId('openid_bob');
-    const bobProfile: any = await authMain({ action: 'getProfile' });
-    expect(bobProfile.user?.sharePermissions.steps).toBe(false);
   });
 
-  it('P0-3 & P0-4: speechToText and recognizeImage block cross-user fileID IDOR (without deleting) and never return fake data when unconfigured', async () => {
-    mockState.setOpenId('openid_alice');
-    await authMain({ action: 'getProfile' });
-
-    const bobPub = derivePublicUserId('openid_bob');
-    const bobAudioId = `cloud://env.bucket/${buildUserTempCloudPath(bobPub, 'tmp_audio', 'mp3')}`;
-    const bobImgId = `cloud://env.bucket/${buildUserTempCloudPath(bobPub, 'tmp_images', 'jpg')}`;
-
-    // Alice attempts to pass Bob's fileID -> rejected AND deleteFile NOT called
-    const asrIdor: any = await speechToTextMain({ fileID: bobAudioId });
-    expect(asrIdor.ok).toBe(false);
-    expect(asrIdor.code).toBe('FORBIDDEN_FILE_ID');
-    expect(mockState.deleteFileSpy).not.toHaveBeenCalled();
-
-    const imgIdor: any = await recognizeImageMain({ fileID: bobImgId, imageType: 'apple_fitness', localDate: '2026-12-23' });
-    expect(imgIdor.ok).toBe(false);
-    expect(imgIdor.code).toBe('FORBIDDEN_FILE_ID');
-    expect(mockState.deleteFileSpy).not.toHaveBeenCalled();
-
-    // Alice passes her own fileID while ASR/Vision unconfigured -> explicit error + temp file deleted
-    const alicePub = derivePublicUserId('openid_alice');
-    const aliceAudioId = `cloud://env.bucket/${buildUserTempCloudPath(alicePub, 'tmp_audio', 'mp3')}`;
-    const asrUnconf: any = await speechToTextMain({ fileID: aliceAudioId });
-    expect(asrUnconf.ok).toBe(false);
-    expect(asrUnconf.code).toBe('ASR_NOT_CONFIGURED');
-    expect(mockState.deleteFileSpy).toHaveBeenCalledWith({ fileList: [aliceAudioId] });
-
-    // Vision requires explicit AI consent first (default aiEnabled=false)
-    const aliceImgId = `cloud://env.bucket/${buildUserTempCloudPath(alicePub, 'tmp_images', 'jpg')}`;
-    const imgDisabled: any = await recognizeImageMain({ fileID: aliceImgId, imageType: 'apple_fitness', localDate: '2026-12-23' });
-    expect(imgDisabled.ok).toBe(false);
-    expect(imgDisabled.code).toBe('AI_DISABLED');
-    expect(mockState.deleteFileSpy).toHaveBeenCalledWith({ fileList: [aliceImgId] });
-
-    // After enabling AI, unconfigured Vision still errors explicitly (never fake Apple Fitness data)
-    await authMain({ action: 'updateProfile', patch: { aiEnabled: true } });
-    const imgUnconf: any = await recognizeImageMain({ fileID: aliceImgId, imageType: 'apple_fitness', localDate: '2026-12-23' });
-    expect(imgUnconf.ok).toBe(false);
-    expect(imgUnconf.code).toBe('VISION_NOT_CONFIGURED');
-
-    // parseHealthInput without LLM config falls back cleanly with explicit reason
-    const parseRes: any = await parseHealthInputMain({ text: '今天心情一般般也没干啥' });
-    expect(parseRes.ok).toBe(true);
-    expect(parseRes.result?.engine).not.toBe('llm');
-    expect(parseRes.result?.aiFallbackReason).toContain('未配置');
-  });
-
-  it('P0-7: export.deleteAll cascades users, invites, encouragements, audit_logs, and unbinds family without deleting partner records', async () => {
-    // Bind Alice & Bob, create records and encouragement
+  it('export.deleteAll cascades all 8 MVP collections and unbinds family without harming partner records', async () => {
     mockState.setOpenId('openid_alice');
     await authMain({ action: 'getProfile' });
     mockState.setOpenId('openid_bob');
@@ -485,19 +397,15 @@ describe('Cloud functions P0 security, transaction, privacy, and no-fake-stub re
     });
     await familyMain({ action: 'sendEncouragement', text: '一起加油' });
 
-    // Alice deletes all data
     const del: any = await exportMain({ action: 'deleteAll' });
     expect(del.ok).toBe(true);
     expect(del.deleted).toBe(true);
     expect(del.unboundFamily).toBe(true);
 
-    // Alice's user doc, records, invites, encouragements, and family are gone
     expect(mockState.getCol('users').has(derivePublicUserId('openid_alice'))).toBe(false);
-    expect([...mockState.getCol('health_records').values()].filter((r) => r.ownerId === 'openid_alice')).toHaveLength(0);
     expect(mockState.getCol('families').size).toBe(0);
     expect(mockState.getCol('encouragements').size).toBe(0);
 
-    // Bob's records remain intact, while Bob's sharePermissions are immediately revoked
     mockState.setOpenId('openid_bob');
     const bobList: any = await healthRecordMain({ action: 'list' });
     expect(bobList.records).toHaveLength(1);

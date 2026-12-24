@@ -6,7 +6,6 @@ class AppStore {
   private listeners: Set<Listener> = new Set();
   public activeTabIndex = 0;
   public voiceSheetOpen = false;
-  public imageSheetOpen = false;
   public lastActionCanUndo = false;
 
   subscribe(fn: Listener): () => void {
@@ -25,11 +24,6 @@ class AppStore {
 
   openVoiceSheet(open: boolean): void {
     this.voiceSheetOpen = open;
-    this.emit();
-  }
-
-  openImageSheet(open: boolean): void {
-    this.imageSheetOpen = open;
     this.emit();
   }
 

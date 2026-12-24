@@ -10,7 +10,7 @@
       <text class="p-emoji">{{partner.avatarEmoji}}</text>
       <view>
         <text class="p-name">{{partner.nickname}}</text>
-        <text class="muted">授权共享 {{partner.sharedKeys.length}} 项（只读）</text>
+        <text class="muted">授权共享 {{partner.sharedKeys.length}}/6 项（只读）</text>
       </view>
     </view>
     <view class="p-grid">
@@ -26,7 +26,7 @@
 
   <view class="card" wx:if="{{!partner && !configError}}">
     <text class="p-name">尚未绑定伴侣</text>
-    <text class="muted">仅支持一对夫妻（最多 2 人），默认 7 项共享权限全部关闭。</text>
+    <text class="muted">仅支持一对夫妻（最多 2 人），默认 6 项共享权限全部关闭。</text>
     <button class="invite-btn" bindtap="onCreateInvite">生成 15 分钟一次性邀请码</button>
     <text class="code-box" wx:if="{{inviteCode}}">邀请码：{{inviteCode}}</text>
 
@@ -41,6 +41,19 @@
       />
       <button class="join-btn" bindtap="onAcceptInvite">加入家庭</button>
     </view>
+  </view>
+
+  <view class="card" wx:if="{{achievements}}">
+    <text class="section-title">双人陪伴徽章（不做排名）</text>
+    <view class="badge-grid">
+      <view class="badge-item {{item.unlocked ? 'unlocked' : ''}}" wx:for="{{achievements.couple}}" wx:key="id">
+        <text class="badge-icon">{{item.icon}}</text>
+        <text class="badge-title">{{item.title}}</text>
+        <text class="muted">{{item.unlocked ? '已点亮' : item.current + '/' + item.target + item.unit}}</text>
+        <text class="badge-hint" wx:if="{{item.hint}}">{{item.hint}}</text>
+      </view>
+    </view>
+    <text class="muted">{{achievements.noRankingNotice}}</text>
   </view>
 
   <view class="card" wx:if="{{encouragements.length > 0}}">

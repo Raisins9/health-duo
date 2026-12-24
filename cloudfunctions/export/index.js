@@ -62,8 +62,7 @@ var ZERO_SHARE_PERMISSIONS = {
   exercise: false,
   sleep: false,
   weight: false,
-  diet: false,
-  labs: false
+  diet: false
 };
 async function safeDocGet(col, docId) {
   try {
@@ -158,9 +157,7 @@ async function main(event) {
     }
     await db.collection("health_records").where({ ownerId: OPENID }).remove();
     await db.collection("reminders").where({ ownerId: OPENID }).remove();
-    await db.collection("import_fingerprints").where({ ownerId: OPENID }).remove();
     await db.collection("stats_cache").where({ ownerId: OPENID }).remove();
-    await db.collection("ai_usage").where({ ownerId: OPENID }).remove();
     await db.collection("audit_logs").where({ ownerId: OPENID }).remove();
     await db.collection("family_invites").where({ creatorId: OPENID }).remove();
     await db.collection("encouragements").where({ fromUserId: OPENID }).remove();

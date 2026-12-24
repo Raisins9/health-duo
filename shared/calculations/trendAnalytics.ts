@@ -3,7 +3,6 @@ import { roundTo } from '../parser/unitConverter';
 import { METRIC_META_MAP } from '../schema/jsonSchema';
 import type {
   HealthRecord,
-  LabValue,
   MetricType,
   SleepValue,
   TrendDataPoint,
@@ -42,10 +41,6 @@ function extractDailyScalar(dayRecords: HealthRecord[], metricType: MetricType):
 
   if (metricType === 'sleep') {
     return (last.value as SleepValue)?.durationMinutes ?? null;
-  }
-  if (metricType.startsWith('lab_')) {
-    const lab = last.value as LabValue;
-    return typeof lab?.numericValue === 'number' ? lab.numericValue : null;
   }
   return typeof last.value === 'number' ? last.value : null;
 }

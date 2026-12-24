@@ -1,7 +1,7 @@
 <view wx:if="{{open}}" class="mask" bindtap="onClose">
   <view class="sheet" catchtap="noop">
     <view class="sheet-head">
-      <text class="sheet-title">语音 / 文字智能记录</text>
+      <text class="sheet-title">语音 / 文字快捷记录</text>
       <text class="sheet-close" bindtap="onClose">关闭</text>
     </view>
 
@@ -18,6 +18,7 @@
 
     <view class="voice-controls">
       <view
+        wx:if="{{speechAvailable}}"
         class="record-pill {{recording ? (cancelReady ? 'cancel' : 'recording') : ''}}"
         bindtouchstart="onTouchStart"
         bindtouchmove="onTouchMove"
@@ -27,7 +28,7 @@
         <text wx:if="{{recording}}">● 录音中 {{durationSec}}s</text>
         <text wx:else>🎙 按住说话</text>
       </view>
-      <button class="parse-btn" bindtap="onParseText">解析预览</button>
+      <button class="parse-btn" style="{{speechAvailable ? '' : 'flex:1;'}}" bindtap="onParseText">解析预览</button>
     </view>
     <text class="muted tip-line">{{statusTip}}</text>
 

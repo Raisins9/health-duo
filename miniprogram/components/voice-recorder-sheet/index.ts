@@ -9,6 +9,7 @@ Component({
   },
   data: {
     open: false,
+    speechAvailable: false,
     recording: false,
     cancelReady: false,
     durationSec: 0,
@@ -26,6 +27,13 @@ Component({
     attached() {
       const provider = createSpeechProvider();
       (this as any)._speech = provider;
+      const speechAvailable = provider.isAvailable();
+      this.setData({
+        speechAvailable,
+        statusTip: speechAvailable
+          ? '按住说话（微信同声传译）· 松开结束 · 上滑取消，或直接输入文字'
+          : '可直接输入文字或点击示例快速记录（开通微信同声传译插件后自动支持语音）',
+      });
       (this as any)._unsub = appStore.subscribe(() => {
         if (this.data.open !== appStore.voiceSheetOpen) {
           this.setData({ open: appStore.voiceSheetOpen });
@@ -53,9 +61,10 @@ Component({
     onUseExample(e: WechatMiniprogram.TouchEvent) {
       const txt = e.currentTarget.dataset.text as string;
       this.setData({ inputText: txt });
-      this.onParseText();
+      this.onParseText('text_rule');
     },
     onTouchStart(e: WechatMiniprogram.TouchEvent) {
+      if (!this.data.speechAvailable) return;
       (this as any)._startY = e.touches?.[0]?.clientY ?? 0;
       this.startRecording();
     },
@@ -92,7 +101,7 @@ Component({
     startRecording() {
       const speech = (this as any)._speech as ISpeechProvider;
       clearInterval((this as any)._timer);
-      this.setData({ cancelReady: false, durationSec: 0, statusTip: '正在请求麦克风…' });
+      this.setData({ cancelReady: false, durationSec: 0, statusTip: '正在启动语音识别…' });
       speech.start({
         onStart: () => {
           clearInterval((this as any)._timer);
@@ -104,7 +113,7 @@ Component({
         onPartialResult: (text) => this.setData({ inputText: text }),
         onFinalResult: (text) => {
           clearInterval((this as any)._timer);
-          this.setData({ recording: false, inputText: text, statusTip: '识别完成，正在结构化解析' });
+          this.setData({ recording: false, inputText: text, statusTip: '转写完成，正在规则解析' });
           if (text.trim()) this.onParseText('voice_rule');
         },
         onError: (reason, permissionDenied) => {
@@ -113,7 +122,7 @@ Component({
           if (permissionDenied) {
             wx.showModal({
               title: '需要麦克风权限',
-              content: '开启麦克风权限后可语音记录健康数据，也可以直接输入文字记录。',
+              content: '开启麦克风权限后可语音记录日常习惯，也可以直接输入文字记录。',
               confirmText: '去设置',
               cancelText: '用文字输入',
               success: (m) => {

@@ -1,6 +1,3 @@
-import { buildUserTempCloudPath } from '../shared/utils/idempotency';
-import { apiClient, isCloudConfigured } from './apiClient';
-
 export interface SpeechCallbacks {
   onStart?: () => void;
   onPartialResult?: (text: string) => void;
@@ -17,8 +14,8 @@ export interface ISpeechProvider {
 }
 
 /**
- * 1. 优先尝试微信官方「同声传译」插件（WechatSI）。
- * 运行时动态检测 requirePlugin，避免未开通插件的测试号在编译阶段报错。
+ * 1. 优先使用微信官方免费「同声传译」插件（WechatSI）。
+ * 运行时动态检测 requirePlugin，避免未开通插件时在编译阶段阻断构建。
  */
 export class WechatSISpeechProvider implements ISpeechProvider {
   readonly name = 'wechat_si';
@@ -45,7 +42,7 @@ export class WechatSISpeechProvider implements ISpeechProvider {
 
   start(callbacks: SpeechCallbacks): void {
     if (!this.manager) {
-      callbacks.onError?.('当前环境未开通微信同声传译插件，请使用文字输入', false);
+      callbacks.onError?.('当前环境未启用微信同声传译插件，请直接使用文字输入', false);
       return;
     }
     this.canceled = false;
@@ -58,7 +55,10 @@ export class WechatSISpeechProvider implements ISpeechProvider {
     };
     this.manager.onError = (res: { retcode?: number; msg?: string }) => {
       const denied = String(res.msg ?? '').includes('auth') || res.retcode === -30001;
-      callbacks.onError?.(res.msg ?? '语音识别失败，已切换为文字输入', denied);
+      callbacks.onError?.(
+        denied ? '未获得麦克风权限，可在设置中开启或直接使用文字输入' : res.msg ?? '语音识别失败，已切换为文字输入',
+        denied,
+      );
     };
     this.manager.start({ lang: 'zh_CN', duration: 60000 });
   }
@@ -74,113 +74,26 @@ export class WechatSISpeechProvider implements ISpeechProvider {
 }
 
 /**
- * 2. 降级方案：使用微信原生录音管理器 RecorderManager + speechToText 云函数（腾讯云 ASR）。
- * 安全约束：录音文件上传至用户隔离目录 tmp_audio/<publicUserId>/，识别完成后由云函数校验归属并立即删除。
+ * 2. 零成本文字兜底（当 WechatSI 插件尚未在微信公众平台开通时自动启用，不依赖腾讯云 ASR 密钥）。
  */
-export class CloudAsrSpeechProvider implements ISpeechProvider {
-  readonly name = 'cloud_asr';
-  private recorder: WechatMiniprogram.RecorderManager | null = null;
-  private canceled = false;
-  private activeCallbacks: SpeechCallbacks | null = null;
-
-  constructor() {
-    try {
-      if (typeof wx !== 'undefined' && wx.getRecorderManager) {
-        this.recorder = wx.getRecorderManager();
-        this.bindRecorderEvents();
-      }
-    } catch {
-      this.recorder = null;
-    }
-  }
-
-  private bindRecorderEvents(): void {
-    if (!this.recorder) return;
-    this.recorder.onStart(() => {
-      this.activeCallbacks?.onStart?.();
-    });
-    if (typeof (this.recorder as any).onError === 'function') {
-      (this.recorder as any).onError((err: { errMsg?: string }) => {
-        const denied = String(err?.errMsg ?? '').includes('auth');
-        this.activeCallbacks?.onError?.('录音失败，已切换为文字输入', denied);
-      });
-    }
-    this.recorder.onStop(async (res) => {
-      const cbs = this.activeCallbacks;
-      if (this.canceled || !cbs) return;
-      if (!isCloudConfigured()) {
-        cbs.onError?.('未配置云开发 ASR 与 WechatSI 插件，请直接使用文字输入', false);
-        return;
-      }
-      try {
-        const user = apiClient.getCachedUser() ?? (await apiClient.ensureAuth());
-        const cloudPath = buildUserTempCloudPath(user.userId, 'tmp_audio', 'mp3');
-        const up = await wx.cloud.uploadFile({
-          cloudPath,
-          filePath: res.tempFilePath,
-        });
-        const fnRes = await wx.cloud.callFunction({
-          name: 'speechToText',
-          data: { fileID: up.fileID, format: 'mp3' },
-        });
-        const payload = fnRes.result as unknown as {
-          ok?: boolean;
-          text?: string;
-          fallbackToText?: boolean;
-          error?: string;
-          message?: string;
-        };
-        if (!payload?.ok || payload.fallbackToText || !payload.text) {
-          cbs.onError?.(payload?.error ?? payload?.message ?? '云端 ASR 未配置，请改用文字输入', false);
-        } else {
-          cbs.onFinalResult?.(payload.text);
-        }
-      } catch {
-        cbs.onError?.('语音上传识别失败，请改用文字输入', false);
-      }
-    });
-  }
+export class TextFallbackSpeechProvider implements ISpeechProvider {
+  readonly name = 'text_fallback';
 
   isAvailable(): boolean {
-    return Boolean(this.recorder);
+    return false;
   }
 
   start(callbacks: SpeechCallbacks): void {
-    if (!this.recorder) {
-      callbacks.onError?.('当前设备不支持录音，请使用文字输入', false);
-      return;
-    }
-    this.canceled = false;
-    this.activeCallbacks = callbacks;
-    wx.authorize({
-      scope: 'scope.record',
-      success: () => {
-        this.recorder!.start({
-          duration: 60000,
-          sampleRate: 16000,
-          numberOfChannels: 1,
-          encodeBitRate: 48000,
-          format: 'mp3',
-        });
-      },
-      fail: () => {
-        callbacks.onError?.('未获得麦克风权限，可在设置中开启或直接使用文字输入', true);
-      },
-    });
+    callbacks.onError?.('当前未启用微信同声传译插件，请直接输入文字记录', false);
   }
 
-  stop(): void {
-    this.recorder?.stop();
-  }
+  stop(): void {}
 
-  cancel(): void {
-    this.canceled = true;
-    this.recorder?.stop();
-  }
+  cancel(): void {}
 }
 
 export function createSpeechProvider(): ISpeechProvider {
   const si = new WechatSISpeechProvider();
   if (si.isAvailable()) return si;
-  return new CloudAsrSpeechProvider();
+  return new TextFallbackSpeechProvider();
 }

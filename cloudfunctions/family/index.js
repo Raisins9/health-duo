@@ -67,6 +67,12 @@ function addDaysToLocalDate(localDate, deltaDays) {
   const dd = String(dt.getUTCDate()).padStart(2, "0");
   return `${yy}-${mm}-${dd}`;
 }
+function diffDaysBetweenLocalDates(startDate, endDate) {
+  const [sy, sm, sd] = startDate.split("-").map((n) => Number.parseInt(n, 10));
+  const [ey, em, ed] = endDate.split("-").map((n) => Number.parseInt(n, 10));
+  const ms = Date.UTC(ey, em - 1, ed) - Date.UTC(sy, sm - 1, sd);
+  return Math.round(ms / 864e5);
+}
 
 // shared/calculations/bodyMetrics.ts
 function calculateBmi(weightKg, heightCm) {
@@ -245,7 +251,6 @@ var METRIC_META_MAP = {
   bmi: { type: "bmi", label: "BMI", category: "body", defaultUnit: "kg/m\xB2", min: 10, max: 60 },
   waist: { type: "waist", label: "\u8170\u56F4", category: "body", defaultUnit: "cm", min: 45, max: 180 },
   body_fat: { type: "body_fat", label: "\u4F53\u8102\u7387", category: "body", defaultUnit: "%", min: 3, max: 65 },
-  blood_pressure: { type: "blood_pressure", label: "\u8840\u538B", category: "body", defaultUnit: "mmHg" },
   resting_hr: { type: "resting_hr", label: "\u9759\u606F\u5FC3\u7387", category: "body", defaultUnit: "bpm", min: 30, max: 140 },
   hrv: { type: "hrv", label: "HRV", category: "body", defaultUnit: "ms", min: 5, max: 250 },
   vo2_max: { type: "vo2_max", label: "\u6709\u6C27\u9002\u80FD", category: "body", defaultUnit: "mL/kg/min", min: 15, max: 90 },
@@ -267,21 +272,7 @@ var METRIC_META_MAP = {
   meal_breakfast: { type: "meal_breakfast", label: "\u65E9\u9910", category: "diet", defaultUnit: "\u9910" },
   meal_lunch: { type: "meal_lunch", label: "\u5348\u9910", category: "diet", defaultUnit: "\u9910" },
   meal_dinner: { type: "meal_dinner", label: "\u665A\u9910", category: "diet", defaultUnit: "\u9910" },
-  meal_snack: { type: "meal_snack", label: "\u52A0\u9910", category: "diet", defaultUnit: "\u9910" },
-  lab_uric_acid: { type: "lab_uric_acid", label: "\u5C3F\u9178", category: "lab", defaultUnit: "\u03BCmol/L", min: 50, max: 1200, refMin: 150, refMax: 420, refText: "150-420 \u03BCmol/L\uFF08\u6210\u4EBA\u53C2\u8003\uFF09" },
-  lab_alt: { type: "lab_alt", label: "ALT \u8C37\u4E19\u8F6C\u6C28\u9176", category: "lab", defaultUnit: "U/L", min: 1, max: 1e3, refMin: 0, refMax: 40, refText: "0-40 U/L" },
-  lab_ast: { type: "lab_ast", label: "AST \u8C37\u8349\u8F6C\u6C28\u9176", category: "lab", defaultUnit: "U/L", min: 1, max: 1e3, refMin: 0, refMax: 40, refText: "0-40 U/L" },
-  lab_ggt: { type: "lab_ggt", label: "GGT \u8C37\u6C28\u9170\u8F6C\u79FB\u9176", category: "lab", defaultUnit: "U/L", min: 1, max: 1e3, refMin: 0, refMax: 50, refText: "0-50 U/L" },
-  lab_total_cholesterol: { type: "lab_total_cholesterol", label: "\u603B\u80C6\u56FA\u9187", category: "lab", defaultUnit: "mmol/L", min: 0.5, max: 20, refMin: 2.8, refMax: 5.2, refText: "2.8-5.2 mmol/L" },
-  lab_ldl: { type: "lab_ldl", label: "LDL \u4F4E\u5BC6\u5EA6\u8102\u86CB\u767D", category: "lab", defaultUnit: "mmol/L", min: 0.2, max: 15, refMin: 0, refMax: 3.4, refText: "< 3.4 mmol/L" },
-  lab_hdl: { type: "lab_hdl", label: "HDL \u9AD8\u5BC6\u5EA6\u8102\u86CB\u767D", category: "lab", defaultUnit: "mmol/L", min: 0.2, max: 6, refMin: 1, refMax: 2.2, refText: "\u2265 1.0 mmol/L" },
-  lab_triglycerides: { type: "lab_triglycerides", label: "\u7518\u6CB9\u4E09\u916F", category: "lab", defaultUnit: "mmol/L", min: 0.1, max: 30, refMin: 0, refMax: 1.7, refText: "< 1.7 mmol/L" },
-  lab_apob: { type: "lab_apob", label: "ApoB \u8F7D\u8102\u86CB\u767DB", category: "lab", defaultUnit: "g/L", min: 0.1, max: 5, refMin: 0.6, refMax: 1.1, refText: "0.6-1.1 g/L" },
-  lab_fasting_glucose: { type: "lab_fasting_glucose", label: "\u7A7A\u8179\u8840\u7CD6", category: "lab", defaultUnit: "mmol/L", min: 1.5, max: 30, refMin: 3.9, refMax: 6.1, refText: "3.9-6.1 mmol/L" },
-  lab_hba1c: { type: "lab_hba1c", label: "HbA1c \u7CD6\u5316\u8840\u7EA2\u86CB\u767D", category: "lab", defaultUnit: "%", min: 3, max: 18, refMin: 4, refMax: 6, refText: "4.0-6.0 %" },
-  lab_creatinine: { type: "lab_creatinine", label: "\u808C\u9150", category: "lab", defaultUnit: "\u03BCmol/L", min: 10, max: 1500, refMin: 41, refMax: 111, refText: "41-111 \u03BCmol/L" },
-  lab_h_pylori: { type: "lab_h_pylori", label: "\u5E7D\u95E8\u87BA\u6746\u83CC", category: "lab", defaultUnit: "", refText: "\u9634\u6027" },
-  lab_custom: { type: "lab_custom", label: "\u81EA\u5B9A\u4E49\u4F53\u68C0\u6307\u6807", category: "lab", defaultUnit: "" }
+  meal_snack: { type: "meal_snack", label: "\u52A0\u9910", category: "diet", defaultUnit: "\u9910" }
 };
 var HEALTH_PARSE_JSON_SCHEMA = {
   $schema: "https://json-schema.org/draft/2020-12/schema",
@@ -301,7 +292,7 @@ var HEALTH_PARSE_JSON_SCHEMA = {
         required: ["metricType", "category", "value", "unit", "localDate", "entryMode", "confidence"],
         properties: {
           metricType: { type: "string", enum: Object.keys(METRIC_META_MAP) },
-          category: { type: "string", enum: ["body", "exercise", "lifestyle", "diet", "lab"] },
+          category: { type: "string", enum: ["body", "exercise", "lifestyle", "diet"] },
           value: {},
           unit: { type: "string" },
           localDate: { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$" },
@@ -319,6 +310,181 @@ var WORK_MODE_LABELS = {
   rest: "\u4F11\u606F\u65E5",
   travel: "\u51FA\u5DEE\u65C5\u884C"
 };
+
+// shared/calculations/trendAnalytics.ts
+function groupRecordsByDate(records) {
+  const map = /* @__PURE__ */ new Map();
+  for (const r of records) {
+    if (r.deleted) continue;
+    const arr = map.get(r.localDate) ?? [];
+    arr.push(r);
+    map.set(r.localDate, arr);
+  }
+  return map;
+}
+
+// shared/calculations/achievements.ts
+var WORKOUT_METRICS = /* @__PURE__ */ new Set(["strength_training", "cardio_training", "outdoor_activity"]);
+function computeLongestStreak(sortedDates) {
+  if (sortedDates.length === 0) return 0;
+  let best = 1;
+  let current = 1;
+  for (let i = 1; i < sortedDates.length; i++) {
+    const diff = diffDaysBetweenLocalDates(sortedDates[i - 1], sortedDates[i]);
+    if (diff === 1) {
+      current += 1;
+      if (current > best) best = current;
+    } else if (diff > 1) {
+      current = 1;
+    }
+  }
+  return best;
+}
+function getActiveWorkoutDates(records) {
+  const byDate = groupRecordsByDate(records);
+  const dates = /* @__PURE__ */ new Set();
+  for (const [date, dayRecs] of byDate.entries()) {
+    const mins = computeDailyExerciseMinutes(dayRecs);
+    if (mins !== null && mins > 0 || dayRecs.some((r) => WORKOUT_METRICS.has(r.metricType))) {
+      dates.add(date);
+    }
+  }
+  return dates;
+}
+function computeAchievements(params) {
+  const activeRecords = params.records.filter((r) => !r.deleted);
+  const byDate = groupRecordsByDate(activeRecords);
+  const sortedDates = [...byDate.keys()].sort();
+  const totalRecords = activeRecords.length;
+  const longestStreak = computeLongestStreak(sortedDates);
+  let totalWorkouts = 0;
+  for (const dayRecs of byDate.values()) {
+    const explicitSessions = dayRecs.filter((r) => WORKOUT_METRICS.has(r.metricType)).length;
+    if (explicitSessions > 0) {
+      totalWorkouts += explicitSessions;
+    } else {
+      const mins = computeDailyExerciseMinutes(dayRecs);
+      if (mins !== null && mins > 0) totalWorkouts += 1;
+    }
+  }
+  let waterGoalDays = 0;
+  let sleepRecordedDays = 0;
+  for (const dayRecs of byDate.values()) {
+    const waterMl = computeDailyWaterMl(dayRecs);
+    if (waterMl !== null && params.goals.dailyWaterMl > 0 && waterMl >= params.goals.dailyWaterMl) {
+      waterGoalDays += 1;
+    }
+    if (dayRecs.some((r) => r.metricType === "sleep")) {
+      sleepRecordedDays += 1;
+    }
+  }
+  const personal = [
+    {
+      id: "first_record",
+      scope: "personal",
+      icon: "\u{1F331}",
+      title: "\u521D\u89C1\u597D\u4E60\u60EF",
+      description: "\u5B8C\u6210\u4F60\u7684\u7B2C 1 \u6761\u65E5\u5E38\u5065\u5EB7\u8BB0\u5F55",
+      current: Math.min(1, totalRecords),
+      target: 1,
+      unit: "\u6761",
+      unlocked: totalRecords >= 1
+    },
+    {
+      id: "streak_7_days",
+      scope: "personal",
+      icon: "\u{1F525}",
+      title: "\u8FDE\u7EED\u8BB0\u5F55 7 \u5929",
+      description: "\u8FDE\u7EED 7 \u4E2A\u81EA\u7136\u65E5\u6709\u4EFB\u610F\u5065\u5EB7\u8BB0\u5F55",
+      current: Math.min(7, longestStreak),
+      target: 7,
+      unit: "\u5929",
+      unlocked: longestStreak >= 7
+    },
+    {
+      id: "workouts_10",
+      scope: "personal",
+      icon: "\u{1F3C3}",
+      title: "\u7D2F\u8BA1\u8FD0\u52A8 10 \u6B21",
+      description: "\u7D2F\u8BA1\u8BB0\u5F55 10 \u6B21\u529B\u91CF\u3001\u6709\u6C27\u6216\u6237\u5916\u8FD0\u52A8",
+      current: Math.min(10, totalWorkouts),
+      target: 10,
+      unit: "\u6B21",
+      unlocked: totalWorkouts >= 10
+    },
+    {
+      id: "water_goal_7_days",
+      scope: "personal",
+      icon: "\u{1F4A7}",
+      title: "\u996E\u6C34\u8FBE\u6807 7 \u5929",
+      description: `\u7D2F\u8BA1 7 \u5929\u996E\u6C34\u91CF\u8FBE\u5230\u4E2A\u4EBA\u76EE\u6807\uFF08${params.goals.dailyWaterMl}ml\uFF09`,
+      current: Math.min(7, waterGoalDays),
+      target: 7,
+      unit: "\u5929",
+      unlocked: waterGoalDays >= 7
+    },
+    {
+      id: "sleep_7_days",
+      scope: "personal",
+      icon: "\u{1F319}",
+      title: "\u89C4\u5F8B\u4F5C\u606F 7 \u5929",
+      description: "\u7D2F\u8BA1 7 \u5929\u8BB0\u5F55\u7761\u7720\u65F6\u957F",
+      current: Math.min(7, sleepRecordedDays),
+      target: 7,
+      unit: "\u5929",
+      unlocked: sleepRecordedDays >= 7
+    }
+  ];
+  let sharedWorkoutDays = 0;
+  let sharedActiveDays = 0;
+  const canComputeCouple = Boolean(params.hasPartner && params.partnerSharesActivity && params.partnerRecords);
+  if (canComputeCouple && params.partnerRecords) {
+    const selfWorkoutDates = getActiveWorkoutDates(activeRecords);
+    const partnerWorkoutDates = getActiveWorkoutDates(params.partnerRecords);
+    for (const d of selfWorkoutDates) {
+      if (partnerWorkoutDates.has(d)) sharedWorkoutDays += 1;
+    }
+    const partnerDateSet = new Set(groupRecordsByDate(params.partnerRecords).keys());
+    for (const d of sortedDates) {
+      if (partnerDateSet.has(d)) sharedActiveDays += 1;
+    }
+  }
+  const coupleHint = !params.hasPartner ? "\u7ED1\u5B9A\u4F34\u4FA3\u540E\u5373\u53EF\u4E00\u8D77\u70B9\u4EAE" : !params.partnerSharesActivity ? "\u4F34\u4FA3\u5F00\u542F\u300C\u76EE\u6807\u5B8C\u6210\u300D\u6216\u300C\u8FD0\u52A8\u65F6\u957F\u300D\u5171\u4EAB\u540E\u81EA\u52A8\u7EDF\u8BA1" : void 0;
+  const couple = [
+    {
+      id: "couple_same_day_workout",
+      scope: "couple",
+      icon: "\u{1F91D}",
+      title: "\u53CC\u4EBA\u5171\u540C\u8FD0\u52A8",
+      description: "\u540C\u4E00\u5929\u592B\u59BB\u53CC\u65B9\u5404\u81EA\u90FD\u6709\u8FD0\u52A8\u8BB0\u5F55\uFF0C\u7D2F\u8BA1 3 \u5929",
+      current: Math.min(3, sharedWorkoutDays),
+      target: 3,
+      unit: "\u5929",
+      unlocked: sharedWorkoutDays >= 3,
+      hint: coupleHint
+    },
+    {
+      id: "couple_active_7_days",
+      scope: "couple",
+      icon: "\u{1F49A}",
+      title: "\u5F7C\u6B64\u966A\u4F34 7 \u5929",
+      description: "\u540C\u4E00\u5929\u53CC\u65B9\u90FD\u6709\u5065\u5EB7\u8BB0\u5F55\uFF0C\u7D2F\u8BA1\u966A\u4F34 7 \u5929",
+      current: Math.min(7, sharedActiveDays),
+      target: 7,
+      unit: "\u5929",
+      unlocked: sharedActiveDays >= 7,
+      hint: coupleHint
+    }
+  ];
+  const all = [...personal, ...couple];
+  return {
+    unlockedCount: all.filter((b) => b.unlocked).length,
+    totalCount: all.length,
+    personal,
+    couple,
+    noRankingNotice: "\u6210\u5C31\u5FBD\u7AE0\u4EC5\u8BB0\u5F55\u4E2A\u4EBA\u575A\u6301\u4E0E\u592B\u59BB\u966A\u4F34\uFF0C\u4E0D\u505A\u6392\u540D\u6216\u4F53\u91CD\u6BD4\u8F83\u3002"
+  };
+}
 
 // shared/utils/idempotency.ts
 var seq = 0;
@@ -352,8 +518,7 @@ var SHARE_PERMISSION_KEYS = [
   "exercise",
   "sleep",
   "weight",
-  "diet",
-  "labs"
+  "diet"
 ];
 var ZERO_SHARE_PERMISSIONS = {
   goals: false,
@@ -361,8 +526,7 @@ var ZERO_SHARE_PERMISSIONS = {
   exercise: false,
   sleep: false,
   weight: false,
-  diet: false,
-  labs: false
+  diet: false
 };
 var DEFAULT_USER_GOALS = {
   targetWeightKg: 75,
@@ -373,8 +537,7 @@ var DEFAULT_USER_GOALS = {
   dailyWaterMl: 2e3,
   weeklyWorkouts: 3,
   weeklyCardioMinutes: 120,
-  dailySleepMinutes: 450,
-  reviewReminderDays: 90
+  dailySleepMinutes: 450
 };
 function sanitizeSharePermissions(patch, current = ZERO_SHARE_PERMISSIONS) {
   const next = {
@@ -383,8 +546,7 @@ function sanitizeSharePermissions(patch, current = ZERO_SHARE_PERMISSIONS) {
     exercise: Boolean(current.exercise),
     sleep: Boolean(current.sleep),
     weight: Boolean(current.weight),
-    diet: Boolean(current.diet),
-    labs: Boolean(current.labs)
+    diet: Boolean(current.diet)
   };
   for (const key of SHARE_PERMISSION_KEYS) {
     if (Object.prototype.hasOwnProperty.call(patch, key) && typeof patch[key] === "boolean") {
@@ -470,16 +632,65 @@ async function checkContentSecurity(cloudSdk, openId, content, scene) {
 
 // cloudfunctions/family/src/index.ts
 import_wx_server_sdk.default.init({ env: import_wx_server_sdk.default.DYNAMIC_CURRENT_ENV });
+function createDefaultChallenges() {
+  return [
+    {
+      challengeId: "ch_walk_7",
+      title: "\u8FDE\u7EED7\u5929\u665A\u996D\u540E\u6563\u6B65",
+      description: "\u996D\u540E\u4E00\u8D77\u6162\u6162\u8D70 15 \u5206\u949F\uFF0C\u4E0D\u6BD4\u901F\u5EA6\uFF0C\u53EA\u4EAB\u53D7\u6563\u6B65\u65F6\u95F4",
+      metric: "after_dinner_walk",
+      targetValue: 7,
+      progressSelf: 0,
+      progressPartner: 0,
+      unit: "\u5929",
+      periodLabel: "\u8FDB\u884C\u4E2D"
+    },
+    {
+      challengeId: "ch_workout_3",
+      title: "\u6BCF\u4EBA\u6BCF\u5468\u8FD0\u52A83\u6B21",
+      description: "\u529B\u91CF\u3001\u6709\u6C27\u3001\u5FEB\u8D70\u6216\u745C\u4F3D\u90FD\u7B97\uFF0C\u4FDD\u6301\u8EAB\u4F53\u6D3B\u529B",
+      metric: "weekly_workouts",
+      targetValue: 3,
+      progressSelf: 0,
+      progressPartner: 0,
+      unit: "\u6B21",
+      periodLabel: "\u672C\u5468"
+    },
+    {
+      challengeId: "ch_outdoor_10",
+      title: "\u4E00\u8D77\u5B8C\u621010\u6B21\u6237\u5916\u6D3B\u52A8",
+      description: "\u516C\u56ED\u6563\u6B65\u3001\u5468\u672B\u5F92\u6B65\u6216\u9A91\u884C\uFF0C\u7D2F\u8BA1\u5171\u540C\u9633\u5149\u65F6\u95F4",
+      metric: "outdoor_count",
+      targetValue: 10,
+      progressSelf: 0,
+      progressPartner: 0,
+      unit: "\u6B21",
+      periodLabel: "\u672C\u6708"
+    },
+    {
+      challengeId: "ch_steps_5",
+      title: "\u672C\u5468\u5404\u67095\u5929\u8FBE\u5230\u6B65\u6570\u76EE\u6807",
+      description: "\u6309\u5404\u81EA\u8BBE\u5B9A\u7684\u6B65\u6570\u76EE\u6807\u72EC\u7ACB\u8BA1\u7B97\uFF0C\u4E0D\u505A\u6A2A\u5411\u6BD4\u8F83",
+      metric: "steps_days",
+      targetValue: 5,
+      progressSelf: 0,
+      progressPartner: 0,
+      unit: "\u5929",
+      periodLabel: "\u672C\u5468"
+    }
+  ];
+}
 function toPublicFamily(fam) {
   if (!fam) return null;
   const rawMembers = Array.isArray(fam.memberIds) ? fam.memberIds : [];
   const publicMembers = Array.isArray(fam.memberPublicIds) && fam.memberPublicIds.length === rawMembers.length ? fam.memberPublicIds : rawMembers.map((id) => derivePublicUserId(id));
+  const challenges = Array.isArray(fam.challenges) && fam.challenges.length > 0 ? fam.challenges : createDefaultChallenges();
   return {
     familyId: String(fam._id ?? fam.familyId ?? ""),
     name: typeof fam.name === "string" ? fam.name : "\u6211\u4EEC\u7684\u5065\u5EB7\u5C0F\u5BB6",
     memberIds: publicMembers,
     createdAt: typeof fam.createdAt === "string" ? fam.createdAt : (/* @__PURE__ */ new Date()).toISOString(),
-    challenges: Array.isArray(fam.challenges) ? fam.challenges : []
+    challenges
   };
 }
 function toPublicEncouragement(doc) {
@@ -505,7 +716,7 @@ async function main(event) {
     const callerResolved = await resolveUserDoc(db, OPENID);
     const callerDocId = callerResolved?.docId ?? callerPublicId;
     const famRes2 = await familiesCol.where({ memberIds: OPENID }).limit(1).get();
-    let fam = famRes2.data[0];
+    const fam = famRes2.data[0];
     if (fam && Array.isArray(fam.memberIds) && fam.memberIds.length >= 2) {
       return { ok: false, error: "\u5F53\u524D\u5BB6\u5EAD\u5DF2\u7ED1\u5B9A\u6EE1 2 \u4F4D\u6210\u5458\uFF0C\u4E0D\u80FD\u518D\u9080\u8BF7\u4ED6\u4EBA" };
     }
@@ -519,7 +730,7 @@ async function main(event) {
           memberPublicIds: [callerPublicId],
           createdAt: nowIso,
           updatedAt: nowIso,
-          challenges: []
+          challenges: createDefaultChallenges()
         }
       });
       familyId = String(created._id);
@@ -584,6 +795,7 @@ async function main(event) {
       const nowIso = (/* @__PURE__ */ new Date()).toISOString();
       const nextMembers = [...currentMembers, OPENID];
       const nextPublicIds = [...currentPublicIds, callerPublicId];
+      const challenges = Array.isArray(targetFam.challenges) && targetFam.challenges.length > 0 ? targetFam.challenges : createDefaultChallenges();
       await tx.collection("family_invites").doc(code).update({
         data: { used: true, usedBy: callerPublicId, usedByOpenId: OPENID, usedAt: nowIso }
       });
@@ -591,6 +803,7 @@ async function main(event) {
         data: {
           memberIds: nextMembers,
           memberPublicIds: nextPublicIds,
+          challenges,
           updatedAt: nowIso
         }
       });
@@ -602,7 +815,13 @@ async function main(event) {
       return {
         ok: true,
         familyId: String(inv.familyId),
-        family: toPublicFamily({ ...targetFam, _id: inv.familyId, memberIds: nextMembers, memberPublicIds: nextPublicIds })
+        family: toPublicFamily({
+          ...targetFam,
+          _id: inv.familyId,
+          memberIds: nextMembers,
+          memberPublicIds: nextPublicIds,
+          challenges
+        })
       };
     });
   }
@@ -698,8 +917,8 @@ async function main(event) {
     const tz = typeof partnerDoc.timezone === "string" ? partnerDoc.timezone : DEFAULT_TIMEZONE;
     const todayDate = formatLocalDate(/* @__PURE__ */ new Date(), tz);
     if (sharedKeys.length > 0) {
-      const startDate = perms.labs ? void 0 : addDaysToLocalDate(todayDate, -7);
-      partnerRecords = await fetchAllUserRecords(db, partnerOpenId, startDate ? { startDate, endDate: todayDate } : void 0);
+      const startDate = addDaysToLocalDate(todayDate, -7);
+      partnerRecords = await fetchAllUserRecords(db, partnerOpenId, { startDate, endDate: todayDate });
     }
     const goals = { ...DEFAULT_USER_GOALS, ...partnerDoc.goals ?? {} };
     const summary = computeDailySummary({
@@ -725,25 +944,6 @@ async function main(event) {
       completedTasksToday.push("\u996E\u6C34\u8FBE\u6807");
     }
     const meals = perms.diet ? summary.records.filter((r) => r.category === "diet").map((r) => (r.value?.items ?? []).join("\u3001")).filter(Boolean) : null;
-    let latestLabs = null;
-    if (perms.labs) {
-      const labMap = /* @__PURE__ */ new Map();
-      for (const r of partnerRecords) {
-        if (r.category !== "lab" || r.deleted) continue;
-        const prev = labMap.get(r.metricType);
-        if (!prev || r.localDate.localeCompare(prev.localDate) > 0) {
-          labMap.set(r.metricType, r);
-        }
-      }
-      latestLabs = [...labMap.values()].map((rec) => {
-        const val = rec.value;
-        return {
-          name: val?.indicatorName ?? rec.metricType,
-          display: `${val?.numericValue ?? val?.textValue ?? ""} ${val?.unit ?? ""}`.trim(),
-          status: val?.status ?? "unknown"
-        };
-      });
-    }
     const snapshot = {
       userId: partnerPublicId,
       nickname: typeof partnerDoc.nickname === "string" ? partnerDoc.nickname : "\u4F34\u4FA3",
@@ -756,11 +956,37 @@ async function main(event) {
       sleepMinutes: perms.sleep ? summary.sleepMinutes : null,
       weightKg: perms.weight ? summary.weightKg : null,
       meals,
-      latestLabs,
       workModeLabel: perms.goals || perms.steps || perms.exercise ? summary.workMode ? WORK_MODE_LABELS[summary.workMode] : null : null,
       completedTasksToday
     };
     return { ok: true, partner: snapshot };
+  }
+  if (event.action === "getAchievements") {
+    const callerResolved = await resolveUserDoc(db, OPENID);
+    const goals = { ...DEFAULT_USER_GOALS, ...callerResolved?.doc?.goals ?? {} };
+    const selfRecords = await fetchAllUserRecords(db, OPENID);
+    const famRes2 = await familiesCol.where({ memberIds: OPENID }).limit(1).get();
+    const fam = famRes2.data[0];
+    const members = Array.isArray(fam?.memberIds) ? fam.memberIds : [];
+    const partnerOpenId = members.includes(OPENID) ? members.find((id) => id !== OPENID) : void 0;
+    let partnerRecords;
+    let partnerSharesActivity = false;
+    if (partnerOpenId) {
+      const partnerResolved = await resolveUserDoc(db, partnerOpenId);
+      const perms = sanitizeSharePermissions(partnerResolved?.doc?.sharePermissions ?? {}, ZERO_SHARE_PERMISSIONS);
+      partnerSharesActivity = Boolean(perms.exercise || perms.goals);
+      if (partnerSharesActivity) {
+        partnerRecords = await fetchAllUserRecords(db, partnerOpenId);
+      }
+    }
+    const achievements = computeAchievements({
+      records: selfRecords,
+      goals,
+      hasPartner: Boolean(partnerOpenId),
+      partnerSharesActivity,
+      partnerRecords
+    });
+    return { ok: true, achievements };
   }
   const famRes = await familiesCol.where({ memberIds: OPENID }).limit(1).get();
   return { ok: true, family: toPublicFamily(famRes.data[0] ?? null) };

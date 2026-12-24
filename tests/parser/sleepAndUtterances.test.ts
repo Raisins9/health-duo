@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { parseHealthInputRuleBased } from '@shared/parser/ruleParser';
-import type { BloodPressureValue, HealthRecord, LabValue, MealValue, SleepValue, WorkoutValue } from '@shared/schema/types';
+import type { HealthRecord, MealValue, SleepValue, WorkoutValue } from '@shared/schema/types';
 
-describe('Rule-based natural language extraction (all 13 prompt utterances)', () => {
+describe('Rule-based natural language extraction (MVP lifestyle metrics)', () => {
   const ref = new Date('2026-12-23T04:00:00Z'); // 2026-12-23 12:00 Asia/Shanghai
 
   it('parses Chinese decimal weight', () => {
@@ -22,13 +22,13 @@ describe('Rule-based natural language extraction (all 13 prompt utterances)', ()
     expect(water?.entryMode).toBe('cumulative');
   });
 
-  it('splits multiple workouts into independent records', () => {
-    const res = parseHealthInputRuleBased('今天练背四十五分钟，椭圆机二十分钟', { referenceDate: ref });
-    expect(res.candidates).toHaveLength(2);
+  it('splits multiple workouts into independent records (including yoga)', () => {
+    const res = parseHealthInputRuleBased('今天练背四十五分钟，椭圆机二十分钟，瑜伽三十分钟', { referenceDate: ref });
+    expect(res.candidates).toHaveLength(3);
     const strength = res.candidates.find((c) => c.metricType === 'strength_training');
-    const cardio = res.candidates.find((c) => c.metricType === 'cardio_training');
+    const cardios = res.candidates.filter((c) => c.metricType === 'cardio_training');
     expect((strength?.value as WorkoutValue).durationMinutes).toBe(45);
-    expect((cardio?.value as WorkoutValue).durationMinutes).toBe(20);
+    expect(cardios.map((c) => (c.value as WorkoutValue).activityName)).toEqual(['椭圆机', '瑜伽']);
   });
 
   it('parses cross-midnight sleep and labels as in_bed duration', () => {
@@ -74,9 +74,9 @@ describe('Rule-based natural language extraction (all 13 prompt utterances)', ()
     expect(qianwan.candidates[0].localDate).toBe('2026-12-22');
   });
 
-  it('splits breakfast, lunch, and dinner automatically with estimated mark', () => {
+  it('splits breakfast, lunch, and dinner cleanly as plain text items without calorie estimation or 中午 false positives', () => {
     const res = parseHealthInputRuleBased(
-      '今天早饭两个鸡蛋，一杯牛奶，中午吃了猪脚饭，晚饭麦当劳板烧鸡腿堡',
+      '今天早饭两个鸡蛋，一杯牛奶，中午吃了猪脚饭，晚饭轻食沙拉',
       { referenceDate: ref },
     );
     expect(res.candidates.map((c) => c.metricType)).toEqual([
@@ -85,8 +85,13 @@ describe('Rule-based natural language extraction (all 13 prompt utterances)', ()
       'meal_dinner',
     ]);
     for (const c of res.candidates) {
-      expect((c.value as MealValue).isEstimated).toBe(true);
+      expect((c.value as MealValue).items.length).toBeGreaterThan(0);
+      expect(c.displayValue).not.toContain('kcal');
     }
+
+    // "中午走了3000步" must NOT create a fake meal_lunch record
+    const walkNoon = parseHealthInputRuleBased('今天中午走了3000步', { referenceDate: ref });
+    expect(walkNoon.candidates.map((c) => c.metricType)).toEqual(['steps']);
   });
 
   it('distinguishes incremental water vs cumulative water', () => {
@@ -135,7 +140,7 @@ describe('Rule-based natural language extraction (all 13 prompt utterances)', ()
     expect(res.candidates[0].localDate).toBe('2026-12-22');
   });
 
-  it('parses unworn watch flag, work mode + steps, blood pressure, and uric acid', () => {
+  it('parses unworn watch flag and work mode + steps, and does not parse removed clinical metrics', () => {
     const unworn = parseHealthInputRuleBased('今天没戴手表', { referenceDate: ref });
     expect(unworn.candidates[0].metricType).toBe('device_worn');
     expect(unworn.candidates[0].value).toBe(false);
@@ -144,13 +149,11 @@ describe('Rule-based natural language extraction (all 13 prompt utterances)', ()
     expect(wfh.candidates.find((c) => c.metricType === 'work_mode')?.value).toBe('wfh');
     expect(wfh.candidates.find((c) => c.metricType === 'steps')?.value).toBe(3200);
 
+    // Removed clinical/medical metrics produce no candidates in MVP
     const bp = parseHealthInputRuleBased('血压一百二十八，七十八', { referenceDate: ref });
-    expect(bp.candidates[0].value as BloodPressureValue).toEqual({ systolic: 128, diastolic: 78 });
-
+    expect(bp.candidates).toHaveLength(0);
     const ua = parseHealthInputRuleBased('今天尿酸五百五十一', { referenceDate: ref });
-    const lab = ua.candidates[0].value as LabValue;
-    expect(lab.numericValue).toBe(551);
-    expect(lab.measurementSource).toBeTruthy();
+    expect(ua.candidates).toHaveLength(0);
   });
 
   it('blocks unauthorized partner edit attempts via natural language', () => {

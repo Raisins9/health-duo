@@ -37,7 +37,7 @@ Page({
   onLoad() {
     (this as any)._unsub = appStore.subscribe(() => {
       this.setData({ canUndo: appStore.lastActionCanUndo });
-      if (!appStore.voiceSheetOpen && !appStore.imageSheetOpen) {
+      if (!appStore.voiceSheetOpen) {
         this.refresh();
       }
     });
@@ -120,7 +120,6 @@ Page({
           },
         ],
         `快捷记录 +${ml}ml 水`,
-        undefined,
         `water_${Date.now()}`,
       );
       appStore.markUndoAvailable(true);
@@ -153,7 +152,6 @@ Page({
           },
         ],
         `切换办公模式：${WORK_MODE_LABELS[mode]}`,
-        undefined,
         `wm_${Date.now()}`,
       );
       appStore.markUndoAvailable(true);
@@ -162,11 +160,39 @@ Page({
       wx.showToast({ title: err?.message ?? '设置失败', icon: 'none' });
     }
   },
+  async onMarkNotWorn() {
+    const localDate = this.data.todayDate || formatLocalDate(new Date(), this.data.user?.timezone || DEFAULT_TIMEZONE);
+    try {
+      await apiClient.commitCandidates(
+        [
+          {
+            candidateId: `uw_${Date.now()}`,
+            intent: 'create',
+            metricType: 'device_worn',
+            category: 'exercise',
+            label: '设备佩戴状态',
+            value: false,
+            unit: '',
+            displayValue: '未佩戴手表/设备',
+            localDate,
+            entryMode: 'flag',
+            confidence: 1,
+            needsConfirmation: false,
+            source: 'quick_action',
+          },
+        ],
+        '今天没戴手表',
+        `uw_${Date.now()}`,
+      );
+      appStore.markUndoAvailable(true);
+      wx.showToast({ title: '已标记未戴设备', icon: 'success' });
+      await this.refresh();
+    } catch (err: any) {
+      wx.showToast({ title: err?.message ?? '标记失败', icon: 'none' });
+    }
+  },
   onOpenVoice() {
     appStore.openVoiceSheet(true);
-  },
-  onOpenImage() {
-    appStore.openImageSheet(true);
   },
   async onUndo() {
     try {

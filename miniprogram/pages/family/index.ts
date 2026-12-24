@@ -1,5 +1,10 @@
 import { apiClient } from '../../services/apiClient';
-import type { EncouragementMessage, FamilySpace, PartnerSnapshot } from '../../shared/schema/types';
+import type {
+  AchievementSummary,
+  EncouragementMessage,
+  FamilySpace,
+  PartnerSnapshot,
+} from '../../shared/schema/types';
 
 Page({
   data: {
@@ -7,6 +12,7 @@ Page({
     family: null as FamilySpace | null,
     partner: null as PartnerSnapshot | null,
     encouragements: [] as EncouragementMessage[],
+    achievements: null as AchievementSummary | null,
     inviteCode: '',
     inviteInput: '',
   },
@@ -23,6 +29,7 @@ Page({
         family: null,
         partner: null,
         encouragements: [],
+        achievements: null,
       });
       return;
     }
@@ -30,12 +37,13 @@ Page({
     this.setData({ configError: '' });
     try {
       await apiClient.ensureAuth();
-      const [family, partner, encouragements] = await Promise.all([
+      const [family, partner, encouragements, achievements] = await Promise.all([
         apiClient.getFamily(),
         apiClient.getPartnerSnapshot(),
         apiClient.getEncouragements(),
+        apiClient.getAchievements(),
       ]);
-      this.setData({ family, partner, encouragements });
+      this.setData({ family, partner, encouragements, achievements });
     } catch (err: any) {
       this.setData({ configError: err?.message ?? '加载家庭空间失败' });
     }
@@ -80,7 +88,7 @@ Page({
   onUnbind() {
     wx.showModal({
       title: '解除家庭绑定',
-      content: '解除后将立即撤销双方的全部 7 项共享权限，不会删除各自的历史健康记录。确定解除吗？',
+      content: '解除后将立即撤销双方的全部 6 项共享权限，不会删除各自的历史健康记录。确定解除吗？',
       confirmText: '确认解除',
       success: async (res) => {
         if (!res.confirm) return;

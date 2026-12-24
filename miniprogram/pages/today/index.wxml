@@ -15,7 +15,7 @@
 <view class="page-container" wx:if="{{summary}}">
   <view class="status-row">
     <text class="pill pill-primary">{{workModeLabel}}</text>
-    <text class="pill" wx:if="{{partner}}">与{{partner.nickname}}共享 {{partner.sharedKeys.length}} 项</text>
+    <text class="pill" wx:if="{{partner}}">与{{partner.nickname}}共享 {{partner.sharedKeys.length}}/6 项</text>
     <text class="pill pill-accent" wx:if="{{canUndo}}" bindtap="onUndo">撤销上一步</text>
   </view>
 
@@ -61,7 +61,7 @@
     <view class="quick-btn" data-ml="250" bindtap="onQuickWater">+250ml 水</view>
     <view class="quick-btn" data-ml="500" bindtap="onQuickWater">+500ml 水</view>
     <view class="quick-btn" bindtap="onOpenVoice">记运动/饮食</view>
-    <view class="quick-btn" bindtap="onOpenImage">上传截图</view>
+    <view class="quick-btn" bindtap="onMarkNotWorn">没戴手表</view>
     <view class="quick-btn" data-mode="wfh" bindtap="onSetWorkMode">居家办公</view>
     <view class="quick-btn" data-mode="office" bindtap="onSetWorkMode">办公室</view>
     <view class="quick-btn" data-mode="rest" bindtap="onSetWorkMode">休息日</view>
@@ -86,10 +86,9 @@
   </view>
 
   <view class="card">
-    <text class="muted">声明：本小程序仅用于个人健康数据记录与长期趋势整理，不构成医疗诊断、治疗或用药建议；如体检指标异常请咨询专业医生。</text>
+    <text class="muted">说明：两人好为个人与夫妻日常运动、体重、饮水及作息记录工具，帮助温柔坚持好习惯。</text>
   </view>
 </view>
 
 <voice-recorder-sheet />
-<image-import-sheet />
 <privacy-popup />

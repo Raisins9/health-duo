@@ -304,7 +304,6 @@ var METRIC_META_MAP = {
   bmi: { type: "bmi", label: "BMI", category: "body", defaultUnit: "kg/m\xB2", min: 10, max: 60 },
   waist: { type: "waist", label: "\u8170\u56F4", category: "body", defaultUnit: "cm", min: 45, max: 180 },
   body_fat: { type: "body_fat", label: "\u4F53\u8102\u7387", category: "body", defaultUnit: "%", min: 3, max: 65 },
-  blood_pressure: { type: "blood_pressure", label: "\u8840\u538B", category: "body", defaultUnit: "mmHg" },
   resting_hr: { type: "resting_hr", label: "\u9759\u606F\u5FC3\u7387", category: "body", defaultUnit: "bpm", min: 30, max: 140 },
   hrv: { type: "hrv", label: "HRV", category: "body", defaultUnit: "ms", min: 5, max: 250 },
   vo2_max: { type: "vo2_max", label: "\u6709\u6C27\u9002\u80FD", category: "body", defaultUnit: "mL/kg/min", min: 15, max: 90 },
@@ -326,21 +325,7 @@ var METRIC_META_MAP = {
   meal_breakfast: { type: "meal_breakfast", label: "\u65E9\u9910", category: "diet", defaultUnit: "\u9910" },
   meal_lunch: { type: "meal_lunch", label: "\u5348\u9910", category: "diet", defaultUnit: "\u9910" },
   meal_dinner: { type: "meal_dinner", label: "\u665A\u9910", category: "diet", defaultUnit: "\u9910" },
-  meal_snack: { type: "meal_snack", label: "\u52A0\u9910", category: "diet", defaultUnit: "\u9910" },
-  lab_uric_acid: { type: "lab_uric_acid", label: "\u5C3F\u9178", category: "lab", defaultUnit: "\u03BCmol/L", min: 50, max: 1200, refMin: 150, refMax: 420, refText: "150-420 \u03BCmol/L\uFF08\u6210\u4EBA\u53C2\u8003\uFF09" },
-  lab_alt: { type: "lab_alt", label: "ALT \u8C37\u4E19\u8F6C\u6C28\u9176", category: "lab", defaultUnit: "U/L", min: 1, max: 1e3, refMin: 0, refMax: 40, refText: "0-40 U/L" },
-  lab_ast: { type: "lab_ast", label: "AST \u8C37\u8349\u8F6C\u6C28\u9176", category: "lab", defaultUnit: "U/L", min: 1, max: 1e3, refMin: 0, refMax: 40, refText: "0-40 U/L" },
-  lab_ggt: { type: "lab_ggt", label: "GGT \u8C37\u6C28\u9170\u8F6C\u79FB\u9176", category: "lab", defaultUnit: "U/L", min: 1, max: 1e3, refMin: 0, refMax: 50, refText: "0-50 U/L" },
-  lab_total_cholesterol: { type: "lab_total_cholesterol", label: "\u603B\u80C6\u56FA\u9187", category: "lab", defaultUnit: "mmol/L", min: 0.5, max: 20, refMin: 2.8, refMax: 5.2, refText: "2.8-5.2 mmol/L" },
-  lab_ldl: { type: "lab_ldl", label: "LDL \u4F4E\u5BC6\u5EA6\u8102\u86CB\u767D", category: "lab", defaultUnit: "mmol/L", min: 0.2, max: 15, refMin: 0, refMax: 3.4, refText: "< 3.4 mmol/L" },
-  lab_hdl: { type: "lab_hdl", label: "HDL \u9AD8\u5BC6\u5EA6\u8102\u86CB\u767D", category: "lab", defaultUnit: "mmol/L", min: 0.2, max: 6, refMin: 1, refMax: 2.2, refText: "\u2265 1.0 mmol/L" },
-  lab_triglycerides: { type: "lab_triglycerides", label: "\u7518\u6CB9\u4E09\u916F", category: "lab", defaultUnit: "mmol/L", min: 0.1, max: 30, refMin: 0, refMax: 1.7, refText: "< 1.7 mmol/L" },
-  lab_apob: { type: "lab_apob", label: "ApoB \u8F7D\u8102\u86CB\u767DB", category: "lab", defaultUnit: "g/L", min: 0.1, max: 5, refMin: 0.6, refMax: 1.1, refText: "0.6-1.1 g/L" },
-  lab_fasting_glucose: { type: "lab_fasting_glucose", label: "\u7A7A\u8179\u8840\u7CD6", category: "lab", defaultUnit: "mmol/L", min: 1.5, max: 30, refMin: 3.9, refMax: 6.1, refText: "3.9-6.1 mmol/L" },
-  lab_hba1c: { type: "lab_hba1c", label: "HbA1c \u7CD6\u5316\u8840\u7EA2\u86CB\u767D", category: "lab", defaultUnit: "%", min: 3, max: 18, refMin: 4, refMax: 6, refText: "4.0-6.0 %" },
-  lab_creatinine: { type: "lab_creatinine", label: "\u808C\u9150", category: "lab", defaultUnit: "\u03BCmol/L", min: 10, max: 1500, refMin: 41, refMax: 111, refText: "41-111 \u03BCmol/L" },
-  lab_h_pylori: { type: "lab_h_pylori", label: "\u5E7D\u95E8\u87BA\u6746\u83CC", category: "lab", defaultUnit: "", refText: "\u9634\u6027" },
-  lab_custom: { type: "lab_custom", label: "\u81EA\u5B9A\u4E49\u4F53\u68C0\u6307\u6807", category: "lab", defaultUnit: "" }
+  meal_snack: { type: "meal_snack", label: "\u52A0\u9910", category: "diet", defaultUnit: "\u9910" }
 };
 var HEALTH_PARSE_JSON_SCHEMA = {
   $schema: "https://json-schema.org/draft/2020-12/schema",
@@ -360,7 +345,7 @@ var HEALTH_PARSE_JSON_SCHEMA = {
         required: ["metricType", "category", "value", "unit", "localDate", "entryMode", "confidence"],
         properties: {
           metricType: { type: "string", enum: Object.keys(METRIC_META_MAP) },
-          category: { type: "string", enum: ["body", "exercise", "lifestyle", "diet", "lab"] },
+          category: { type: "string", enum: ["body", "exercise", "lifestyle", "diet"] },
           value: {},
           unit: { type: "string" },
           localDate: { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$" },
@@ -394,16 +379,7 @@ function validateParsedCandidate(candidate) {
   if (candidate.confidence < 0 || candidate.confidence > 1 || Number.isNaN(candidate.confidence)) {
     issues.push({ field: "confidence", message: "\u7F6E\u4FE1\u5EA6\u5FC5\u987B\u5728 0 \u5230 1 \u4E4B\u95F4", severity: "error" });
   }
-  if (candidate.metricType === "blood_pressure") {
-    const bp = candidate.value;
-    if (!bp || typeof bp.systolic !== "number" || typeof bp.diastolic !== "number") {
-      issues.push({ field: "value", message: "\u8840\u538B\u9700\u8981\u540C\u65F6\u5305\u542B\u6536\u7F29\u538B\u548C\u8212\u5F20\u538B", severity: "error" });
-    } else if (bp.systolic < 60 || bp.systolic > 260 || bp.diastolic < 30 || bp.diastolic > 160) {
-      issues.push({ field: "value", message: "\u8840\u538B\u6570\u503C\u8D85\u51FA\u5E38\u89C1\u751F\u7406\u8303\u56F4\uFF0C\u8BF7\u590D\u6838", severity: "error" });
-    } else if (bp.systolic <= bp.diastolic) {
-      issues.push({ field: "value", message: "\u6536\u7F29\u538B\u5E94\u5927\u4E8E\u8212\u5F20\u538B\uFF0C\u8BF7\u786E\u8BA4\u987A\u5E8F", severity: "error" });
-    }
-  } else if (candidate.metricType === "sleep") {
+  if (candidate.metricType === "sleep") {
     const sl = candidate.value;
     if (!sl || typeof sl.durationMinutes !== "number" || sl.durationMinutes < 10 || sl.durationMinutes > 1200) {
       issues.push({ field: "value", message: "\u7761\u7720\u65F6\u957F\u8D85\u51FA\u5408\u7406\u8303\u56F4\uFF0810~1200 \u5206\u949F\uFF09", severity: "error" });
@@ -412,18 +388,6 @@ function validateParsedCandidate(candidate) {
     const wk = candidate.value;
     if (!wk || !wk.activityName || typeof wk.durationMinutes !== "number" || wk.durationMinutes < 1 || wk.durationMinutes > 600) {
       issues.push({ field: "value", message: "\u8FD0\u52A8\u8BB0\u5F55\u9700\u5305\u542B\u540D\u79F0\u548C\u6709\u6548\u65F6\u957F", severity: "error" });
-    }
-  } else if (meta.category === "lab") {
-    const lab = candidate.value;
-    if (!lab || !lab.textValue && typeof lab.numericValue !== "number") {
-      issues.push({ field: "value", message: "\u4F53\u68C0\u6307\u6807\u9700\u8981\u6709\u6548\u6570\u503C\u6216\u5B9A\u6027\u7ED3\u679C", severity: "error" });
-    } else if (typeof lab.numericValue === "number") {
-      if (typeof meta.min === "number" && lab.numericValue < meta.min) {
-        issues.push({ field: "value", message: `${meta.label} \u6570\u503C\u8FC7\u4F4E\uFF0C\u8BF7\u590D\u6838`, severity: "error" });
-      }
-      if (typeof meta.max === "number" && lab.numericValue > meta.max) {
-        issues.push({ field: "value", message: `${meta.label} \u6570\u503C\u8FC7\u9AD8\uFF0C\u8BF7\u590D\u6838`, severity: "error" });
-      }
     }
   } else if (candidate.metricType === "device_worn" || candidate.metricType === "stayed_up_late") {
     if (typeof candidate.value !== "boolean") {
@@ -499,8 +463,7 @@ var DEFAULT_USER_GOALS = {
   dailyWaterMl: 2e3,
   weeklyWorkouts: 3,
   weeklyCardioMinutes: 120,
-  dailySleepMinutes: 450,
-  reviewReminderDays: 90
+  dailySleepMinutes: 450
 };
 async function safeDocGet(col, docId) {
   try {
@@ -659,19 +622,10 @@ async function main(event) {
         }
       }
     }
-    const fpDocId = event.imageFingerprint ? `${publicUserId}_${event.imageFingerprint}` : null;
     await db.runTransaction(async (tx) => {
       const txCol = tx.collection("health_records");
       const localTime = formatLocalTime(/* @__PURE__ */ new Date(), userTz);
       const nowIso = (/* @__PURE__ */ new Date()).toISOString();
-      if (fpDocId) {
-        const existingFp = await safeDocGet(tx.collection("import_fingerprints"), fpDocId);
-        if (existingFp) {
-          skipped += event.candidates.length;
-          errors.push("\u68C0\u6D4B\u5230\u91CD\u590D\u622A\u56FE\u6307\u7EB9\uFF0C\u5DF2\u963B\u6B62\u91CD\u590D\u5BFC\u5165");
-          return;
-        }
-      }
       for (let i = 0; i < event.candidates.length; i++) {
         const cand = event.candidates[i];
         const validation = validateParsedCandidate(cand);
@@ -720,7 +674,6 @@ async function main(event) {
         const record = {
           recordId: generateId("rec"),
           ownerId: OPENID,
-          // Server-enforced ownerId
           metricType: cand.metricType,
           category: cand.category,
           value: cand.value,
@@ -736,7 +689,6 @@ async function main(event) {
           meta: {
             rawUtterance: event.rawUtterance,
             measurementSource: cand.measurementSource,
-            imageFingerprint: event.imageFingerprint,
             lowConfidenceReason: cand.lowConfidenceReason
           },
           deleted: false,
@@ -747,15 +699,6 @@ async function main(event) {
         await txCol.doc(recordDocId).set({ data: record });
         saved.push(record.recordId);
         console.log("[healthRecord] committed", JSON.stringify(sanitizeRecordForLog(record)));
-      }
-      if (fpDocId && saved.length > 0) {
-        await tx.collection("import_fingerprints").doc(fpDocId).set({
-          data: {
-            ownerId: OPENID,
-            fingerprint: event.imageFingerprint,
-            createdAt: nowIso
-          }
-        });
       }
       if (saved.length > 0 && userResolved) {
         await tx.collection("users").doc(userDocId).update({

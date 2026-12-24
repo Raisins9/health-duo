@@ -8,15 +8,28 @@
   <block wx:if="{{user}}">
     <view class="card">
       <text class="section-title">{{user.avatarEmoji}} {{user.nickname}}（{{user.roleLabel}}）</text>
-      <text class="muted">AI 本月用量 {{user.aiUsedThisMonth}}/{{user.aiMonthlyQuota}} 次（默认关闭，开启需明确授权）</text>
-      <view class="switch-row">
-        <text>开启 AI 辅助结构化与截图识别</text>
-        <t-switch value="{{user.aiEnabled}}" bind:change="onToggleAi" />
+      <text class="muted">纯规则本地/云端解析 · 零外部 AI 调用 · 仅保存你主动记录的日常习惯</text>
+    </view>
+
+    <view class="card" wx:if="{{achievements}}">
+      <text class="section-title">我的坚持徽章（已点亮 {{achievements.unlockedCount}}/{{achievements.totalCount}}）</text>
+      <view class="badge-grid">
+        <view class="badge-item {{item.unlocked ? 'unlocked' : ''}}" wx:for="{{achievements.personal}}" wx:key="id">
+          <text class="badge-icon">{{item.icon}}</text>
+          <text class="badge-title">{{item.title}}</text>
+          <text class="muted">{{item.unlocked ? '已点亮' : item.current + '/' + item.target + item.unit}}</text>
+        </view>
+        <view class="badge-item {{item.unlocked ? 'unlocked' : ''}}" wx:for="{{achievements.couple}}" wx:key="id">
+          <text class="badge-icon">{{item.icon}}</text>
+          <text class="badge-title">{{item.title}}</text>
+          <text class="muted">{{item.unlocked ? '已点亮' : item.current + '/' + item.target + item.unit}}</text>
+        </view>
       </view>
+      <text class="muted">{{achievements.noRankingNotice}}</text>
     </view>
 
     <view class="card">
-      <text class="section-title">伴侣共享权限（7项独立开关，默认全关）</text>
+      <text class="section-title">伴侣共享权限（6项独立开关，默认全关）</text>
       <view class="switch-row" wx:for="{{permItems}}" wx:key="key">
         <text>{{item.label}}</text>
         <t-switch data-key="{{item.key}}" value="{{item.enabled}}" bind:change="onTogglePerm" />
@@ -25,18 +38,13 @@
 
     <view class="card">
       <text class="section-title">提醒、隐私与数据主权</text>
-      <view class="act-btn" bindtap="onSubscribeReminder">开启复查提醒（未授权则走待办）</view>
+      <view class="act-btn" bindtap="onSubscribeReminder">开启温和习惯/周报提醒（未授权则走待办）</view>
       <view class="act-btn" bindtap="onOpenPrivacyContract">查看《用户隐私保护指引》</view>
       <view class="act-btn" bindtap="onExportJson">导出 JSON 数据备份</view>
       <view class="act-btn" bindtap="onExportCsv">导出 CSV 表格备份</view>
       <view class="act-btn danger-btn" bindtap="onDeleteAllData">永久删除我的全部账号与健康数据</view>
     </view>
   </block>
-
-  <view class="card">
-    <text class="section-title">非医疗免责声明</text>
-    <text class="muted">本小程序仅作个人与家庭日常健康记录与趋势整理工具，不提供任何疾病诊断、医疗建议或用药处方；如身体不适或体检指标异常，请及时咨询专业医疗机构与执业医生。</text>
-  </view>
 </view>
 <voice-recorder-sheet />
 <privacy-popup />

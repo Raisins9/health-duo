@@ -9,6 +9,12 @@
 .section-title { display: block; font-size: 28rpx; font-weight: 600; margin-bottom: 12rpx; }
 .ch-item { padding: 14rpx 0; border-bottom: 1rpx solid var(--border-hairline); }
 .ch-title { display: block; font-weight: 500; }
+.badge-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14rpx; margin-bottom: 12rpx; }
+.badge-item { background: var(--bg-subtle); border-radius: 20rpx; padding: 18rpx; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6rpx; opacity: 0.72; }
+.badge-item.unlocked { background: var(--color-primary-soft); opacity: 1; }
+.badge-icon { font-size: 40rpx; }
+.badge-title { font-size: 25rpx; font-weight: 600; }
+.badge-hint { font-size: 20rpx; color: var(--text-secondary); }
 .invite-btn { margin-top: 20rpx; background: var(--color-primary); color: #fff; border-radius: 44rpx; font-size: 28rpx; }
 .code-box { display: block; margin-top: 16rpx; text-align: center; font-size: 36rpx; font-weight: 600; color: var(--color-primary); letter-spacing: 6rpx; }
 .join-row { display: flex; gap: 12rpx; margin-top: 24rpx; align-items: center; }

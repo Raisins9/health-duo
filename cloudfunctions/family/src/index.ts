@@ -1,11 +1,12 @@
 import crypto from 'node:crypto';
 import cloud from 'wx-server-sdk';
+import { computeAchievements } from '@shared/calculations/achievements';
 import { computeDailySummary } from '@shared/calculations/dailySummary';
 import { WORK_MODE_LABELS } from '@shared/schema/jsonSchema';
 import type {
+  FamilyChallenge,
   FamilySpace,
   HealthRecord,
-  LabValue,
   MealValue,
   PartnerSnapshot,
   SharePermissionKey,
@@ -26,18 +27,70 @@ import {
 
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV as unknown as string });
 
+function createDefaultChallenges(): FamilyChallenge[] {
+  return [
+    {
+      challengeId: 'ch_walk_7',
+      title: '连续7天晚饭后散步',
+      description: '饭后一起慢慢走 15 分钟，不比速度，只享受散步时间',
+      metric: 'after_dinner_walk',
+      targetValue: 7,
+      progressSelf: 0,
+      progressPartner: 0,
+      unit: '天',
+      periodLabel: '进行中',
+    },
+    {
+      challengeId: 'ch_workout_3',
+      title: '每人每周运动3次',
+      description: '力量、有氧、快走或瑜伽都算，保持身体活力',
+      metric: 'weekly_workouts',
+      targetValue: 3,
+      progressSelf: 0,
+      progressPartner: 0,
+      unit: '次',
+      periodLabel: '本周',
+    },
+    {
+      challengeId: 'ch_outdoor_10',
+      title: '一起完成10次户外活动',
+      description: '公园散步、周末徒步或骑行，累计共同阳光时间',
+      metric: 'outdoor_count',
+      targetValue: 10,
+      progressSelf: 0,
+      progressPartner: 0,
+      unit: '次',
+      periodLabel: '本月',
+    },
+    {
+      challengeId: 'ch_steps_5',
+      title: '本周各有5天达到步数目标',
+      description: '按各自设定的步数目标独立计算，不做横向比较',
+      metric: 'steps_days',
+      targetValue: 5,
+      progressSelf: 0,
+      progressPartner: 0,
+      unit: '天',
+      periodLabel: '本周',
+    },
+  ];
+}
+
 function toPublicFamily(fam: Record<string, any> | null): FamilySpace | null {
   if (!fam) return null;
   const rawMembers: string[] = Array.isArray(fam.memberIds) ? fam.memberIds : [];
-  const publicMembers: string[] = Array.isArray(fam.memberPublicIds) && fam.memberPublicIds.length === rawMembers.length
-    ? fam.memberPublicIds
-    : rawMembers.map((id) => derivePublicUserId(id));
+  const publicMembers: string[] =
+    Array.isArray(fam.memberPublicIds) && fam.memberPublicIds.length === rawMembers.length
+      ? fam.memberPublicIds
+      : rawMembers.map((id) => derivePublicUserId(id));
+  const challenges: FamilyChallenge[] =
+    Array.isArray(fam.challenges) && fam.challenges.length > 0 ? fam.challenges : createDefaultChallenges();
   return {
     familyId: String(fam._id ?? fam.familyId ?? ''),
     name: typeof fam.name === 'string' ? fam.name : '我们的健康小家',
     memberIds: publicMembers,
     createdAt: typeof fam.createdAt === 'string' ? fam.createdAt : new Date().toISOString(),
-    challenges: Array.isArray(fam.challenges) ? fam.challenges : [],
+    challenges,
   };
 }
 
@@ -68,7 +121,8 @@ export async function main(event: {
     | 'sendEncouragement'
     | 'getFamily'
     | 'getPartnerSnapshot'
-    | 'getEncouragements';
+    | 'getEncouragements'
+    | 'getAchievements';
   code?: string;
   permissions?: Partial<SharePermissions>;
   text?: string;
@@ -87,7 +141,7 @@ export async function main(event: {
     const callerResolved = await resolveUserDoc(db, OPENID);
     const callerDocId = callerResolved?.docId ?? callerPublicId;
     const famRes = await familiesCol.where({ memberIds: OPENID }).limit(1).get();
-    let fam = famRes.data[0];
+    const fam = famRes.data[0];
 
     if (fam && Array.isArray(fam.memberIds) && fam.memberIds.length >= 2) {
       return { ok: false, error: '当前家庭已绑定满 2 位成员，不能再邀请他人' };
@@ -103,7 +157,7 @@ export async function main(event: {
           memberPublicIds: [callerPublicId],
           createdAt: nowIso,
           updatedAt: nowIso,
-          challenges: [],
+          challenges: createDefaultChallenges(),
         },
       });
       familyId = String(created._id);
@@ -112,7 +166,6 @@ export async function main(event: {
       }
     }
 
-    // Generate cryptographically random 6-digit code and store with _id = code for transactional doc(code) lookup
     let code = '';
     for (let attempt = 0; attempt < 5; attempt++) {
       const candidate = String(crypto.randomInt(100000, 1000000));
@@ -148,21 +201,22 @@ export async function main(event: {
     const callerResolved = await resolveUserDoc(db, OPENID);
     const callerDocId = callerResolved?.docId ?? callerPublicId;
 
-    // Pre-check outside transaction whether caller already belongs to another family
     const callerFamRes = await familiesCol.where({ memberIds: OPENID }).limit(1).get();
     const existingCallerFam = callerFamRes.data[0];
 
     return await db.runTransaction(async (tx) => {
-      // Real CloudBase transactions ONLY support tx.collection(...).doc(id)
       const inv = await safeDocGet(tx.collection('family_invites'), code);
       if (!inv) return { ok: false, error: '邀请码无效' };
       if (inv.used) return { ok: false, error: '邀请码已使用' };
       if (Date.parse(inv.expiresAt) <= Date.now()) return { ok: false, error: '邀请码已过期' };
       if (inv.creatorId === OPENID) return { ok: false, error: '不能绑定自己' };
 
-      // Single-family constraint: check both user doc familyId and pre-queried family
       const callerUser = await safeDocGet(tx.collection('users'), callerDocId);
-      const userFamId = callerUser?.familyId ? String(callerUser.familyId) : existingCallerFam?._id ? String(existingCallerFam._id) : null;
+      const userFamId = callerUser?.familyId
+        ? String(callerUser.familyId)
+        : existingCallerFam?._id
+          ? String(existingCallerFam._id)
+          : null;
       if (userFamId && userFamId !== String(inv.familyId)) {
         return { ok: false, error: '你已绑定其他家庭，请先解除原家庭绑定后再加入' };
       }
@@ -186,6 +240,10 @@ export async function main(event: {
       const nowIso = new Date().toISOString();
       const nextMembers = [...currentMembers, OPENID];
       const nextPublicIds = [...currentPublicIds, callerPublicId];
+      const challenges =
+        Array.isArray(targetFam.challenges) && targetFam.challenges.length > 0
+          ? targetFam.challenges
+          : createDefaultChallenges();
 
       await tx.collection('family_invites').doc(code).update({
         data: { used: true, usedBy: callerPublicId, usedByOpenId: OPENID, usedAt: nowIso },
@@ -194,6 +252,7 @@ export async function main(event: {
         data: {
           memberIds: nextMembers,
           memberPublicIds: nextPublicIds,
+          challenges,
           updatedAt: nowIso,
         },
       });
@@ -206,7 +265,13 @@ export async function main(event: {
       return {
         ok: true,
         familyId: String(inv.familyId),
-        family: toPublicFamily({ ...targetFam, _id: inv.familyId, memberIds: nextMembers, memberPublicIds: nextPublicIds }),
+        family: toPublicFamily({
+          ...targetFam,
+          _id: inv.familyId,
+          memberIds: nextMembers,
+          memberPublicIds: nextPublicIds,
+          challenges,
+        }),
       };
     });
   }
@@ -218,7 +283,6 @@ export async function main(event: {
     const famId = String(fam._id);
     const members: string[] = Array.isArray(fam.memberIds) ? fam.memberIds : [];
 
-    // Resolve all member user doc IDs outside transaction so tx only uses doc(id)
     const memberDocIds: string[] = [];
     for (const memberOpenId of members) {
       const resolved = await resolveUserDoc(db, memberOpenId);
@@ -263,7 +327,6 @@ export async function main(event: {
     const partnerOpenId = (fam.memberIds as string[]).find((id) => id !== OPENID);
     if (!partnerOpenId) return { ok: false, error: '家庭中暂无伴侣' };
 
-    // P0-7: Enforce WeChat content security check for UGC visible to another user
     const sec = await checkContentSecurity(cloud, OPENID, rawText, 2);
     if (!sec.safe) {
       return { ok: false, error: sec.error ?? '鼓励内容未通过安全审核' };
@@ -317,13 +380,12 @@ export async function main(event: {
     const sharedKeys = SHARE_PERMISSION_KEYS.filter((k) => perms[k]) as SharePermissionKey[];
     const partnerPublicId = derivePublicUserId(partnerOpenId);
 
-    // Only load partner records if any sharing switch is enabled
     let partnerRecords: HealthRecord[] = [];
     const tz = typeof partnerDoc.timezone === 'string' ? partnerDoc.timezone : DEFAULT_TIMEZONE;
     const todayDate = formatLocalDate(new Date(), tz);
     if (sharedKeys.length > 0) {
-      const startDate = perms.labs ? undefined : addDaysToLocalDate(todayDate, -7);
-      partnerRecords = await fetchAllUserRecords(db, partnerOpenId, startDate ? { startDate, endDate: todayDate } : undefined);
+      const startDate = addDaysToLocalDate(todayDate, -7);
+      partnerRecords = await fetchAllUserRecords(db, partnerOpenId, { startDate, endDate: todayDate });
     }
 
     const goals = { ...DEFAULT_USER_GOALS, ...(partnerDoc.goals ?? {}) };
@@ -362,26 +424,6 @@ export async function main(event: {
           .filter(Boolean)
       : null;
 
-    let latestLabs: PartnerSnapshot['latestLabs'] = null;
-    if (perms.labs) {
-      const labMap = new Map<string, HealthRecord>();
-      for (const r of partnerRecords) {
-        if (r.category !== 'lab' || r.deleted) continue;
-        const prev = labMap.get(r.metricType);
-        if (!prev || r.localDate.localeCompare(prev.localDate) > 0) {
-          labMap.set(r.metricType, r);
-        }
-      }
-      latestLabs = [...labMap.values()].map((rec) => {
-        const val = rec.value as LabValue;
-        return {
-          name: val?.indicatorName ?? rec.metricType,
-          display: `${val?.numericValue ?? val?.textValue ?? ''} ${val?.unit ?? ''}`.trim(),
-          status: val?.status ?? 'unknown',
-        };
-      });
-    }
-
     const snapshot: PartnerSnapshot = {
       userId: partnerPublicId,
       nickname: typeof partnerDoc.nickname === 'string' ? partnerDoc.nickname : '伴侣',
@@ -394,11 +436,46 @@ export async function main(event: {
       sleepMinutes: perms.sleep ? summary.sleepMinutes : null,
       weightKg: perms.weight ? summary.weightKg : null,
       meals,
-      latestLabs,
-      workModeLabel: perms.goals || perms.steps || perms.exercise ? (summary.workMode ? WORK_MODE_LABELS[summary.workMode] : null) : null,
+      workModeLabel:
+        perms.goals || perms.steps || perms.exercise
+          ? summary.workMode
+            ? WORK_MODE_LABELS[summary.workMode]
+            : null
+          : null,
       completedTasksToday,
     };
     return { ok: true, partner: snapshot };
+  }
+
+  if (event.action === 'getAchievements') {
+    const callerResolved = await resolveUserDoc(db, OPENID);
+    const goals = { ...DEFAULT_USER_GOALS, ...(callerResolved?.doc?.goals ?? {}) };
+    const selfRecords = await fetchAllUserRecords(db, OPENID);
+
+    const famRes = await familiesCol.where({ memberIds: OPENID }).limit(1).get();
+    const fam = famRes.data[0];
+    const members: string[] = Array.isArray(fam?.memberIds) ? fam.memberIds : [];
+    const partnerOpenId = members.includes(OPENID) ? members.find((id) => id !== OPENID) : undefined;
+
+    let partnerRecords: HealthRecord[] | undefined;
+    let partnerSharesActivity = false;
+    if (partnerOpenId) {
+      const partnerResolved = await resolveUserDoc(db, partnerOpenId);
+      const perms = sanitizeSharePermissions(partnerResolved?.doc?.sharePermissions ?? {}, ZERO_SHARE_PERMISSIONS);
+      partnerSharesActivity = Boolean(perms.exercise || perms.goals);
+      if (partnerSharesActivity) {
+        partnerRecords = await fetchAllUserRecords(db, partnerOpenId);
+      }
+    }
+
+    const achievements = computeAchievements({
+      records: selfRecords,
+      goals,
+      hasPartner: Boolean(partnerOpenId),
+      partnerSharesActivity,
+      partnerRecords,
+    });
+    return { ok: true, achievements };
   }
 
   const famRes = await familiesCol.where({ memberIds: OPENID }).limit(1).get();

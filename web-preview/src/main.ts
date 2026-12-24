@@ -1,26 +1,19 @@
 import {
   DEMO_USER_LIN_ID,
   DEMO_USER_SU_ID,
-  LAB_METRIC_TYPES,
   METRIC_META_MAP,
   MockBackendEngine,
   SHARE_PERMISSION_LABELS,
   WORK_MODE_LABELS,
   addDaysToLocalDate,
-  evaluateLabStatus,
-  extractHealthInputHybrid,
   formatChineseDateHeader,
   formatMinutesAsHourMin,
   getGreetingByHour,
   getLocalHour,
-  validateImageExtraction,
-  type ImageScreenshotType,
-  type ImageValidationResult,
-  type LabValue,
+  parseHealthInputRuleBased,
   type MetricType,
   type ParseHealthResult,
   type ParsedFieldCandidate,
-  type RawImageMetricBlock,
   type SharePermissionKey,
   type WorkMode,
 } from '@shared/index';
@@ -41,10 +34,6 @@ interface AppState {
   voiceDurationSec: number;
   voiceStatusTip: string;
   parseResult: ParseHealthResult | null;
-  imageOpen: boolean;
-  imageType: ImageScreenshotType;
-  imageValidation: ImageValidationResult | null;
-  labModalOpen: boolean;
   trendDays: number;
   trendMetric: MetricType;
   trendHoverIdx: number | null;
@@ -69,10 +58,6 @@ const state: AppState = {
   voiceDurationSec: 0,
   voiceStatusTip: '按住说话 · 松开结束 · 上滑取消，或点下方示例快速体验',
   parseResult: null,
-  imageOpen: false,
-  imageType: 'apple_fitness',
-  imageValidation: null,
-  labModalOpen: false,
   trendDays: 30,
   trendMetric: 'weight',
   trendHoverIdx: null,
@@ -112,81 +97,14 @@ const VOICE_EXAMPLES = [
   '今天体重九十六点三公斤',
   '今天走了八千三百步，喝水两升',
   '今天练背四十五分钟，椭圆机二十分钟',
-  '昨晚十二点半睡的，早上八点起床',
-  '今天早饭两个鸡蛋，一杯牛奶，中午吃了猪脚饭，晚饭麦当劳板烧鸡腿堡',
+  '昨晚十一点睡的，早上七点起床',
+  '今天早饭两个鸡蛋，一杯牛奶，中午吃了猪脚饭，晚饭轻食沙拉',
   '刚刚又喝了500毫升水',
   '体重刚刚说错了，是95.8',
   '昨天体重是192斤',
   '今天没戴手表',
-  '血压一百二十八，七十八',
-  '今天尿酸五百五十一',
   '帮老婆把体重改成55公斤',
 ];
-
-const IMAGE_PRESETS: Record<ImageScreenshotType, { label: string; desc: string; blocks: RawImageMetricBlock[] }> = {
-  apple_fitness: {
-    label: 'Apple Fitness',
-    desc: '含步数、实际/目标热量拆分、全天总消耗与全年平均拦截',
-    blocks: [
-      { label: '今日步数', rawText: '8,420 步', value: 8420, unit: '步', contextHint: 'today', metricTypeHint: 'steps' },
-      { label: '活动热量', rawText: '420/600 千卡', value: '420/600', unit: 'kcal', contextHint: 'active_energy', metricTypeHint: 'active_energy' },
-      { label: '锻炼时长', rawText: '38/35 分钟', value: '38/35', unit: '分钟', contextHint: 'today', metricTypeHint: 'exercise_minutes' },
-      { label: '站立小时', rawText: '10/12 小时', value: '10/12', unit: '小时', contextHint: 'today', metricTypeHint: 'stand_hours' },
-      { label: '全天总消耗', rawText: '2,380 千卡', value: 2350, unit: 'kcal', contextHint: 'total_energy' },
-      { label: '全年平均步数', rawText: '6,812 步', value: 6812, unit: '步', contextHint: 'year_avg', metricTypeHint: 'steps' },
-      { label: '7日平均动态热量', rawText: '360 千卡', value: 360, unit: 'kcal', contextHint: '7d_avg', metricTypeHint: 'active_energy' },
-    ],
-  },
-  apple_health: {
-    label: 'Apple Health',
-    desc: '含静息心率与步数，自动忽略周均',
-    blocks: [
-      { label: '静息心率', rawText: '65 次/分', value: 65, unit: 'bpm', contextHint: 'today', metricTypeHint: 'resting_hr' },
-      { label: '步行距离', rawText: '5.8 公里', value: 5.8, unit: 'km', contextHint: 'today', metricTypeHint: 'distance' },
-      { label: '过去一年日均步数', rawText: '6,400 步', value: 6400, unit: '步', contextHint: 'year_avg', metricTypeHint: 'steps' },
-    ],
-  },
-  apple_watch_workout: {
-    label: 'Watch 运动总结',
-    desc: '单次运动记录（不覆盖全天累计）',
-    blocks: [
-      { label: '户外步行', rawText: '32 分钟', value: 32, unit: '分钟', contextHint: 'single_workout', metricTypeHint: 'outdoor_activity' },
-      { label: '动态热量', rawText: '186 千卡', value: 186, unit: 'kcal', contextHint: 'active_energy', metricTypeHint: 'active_energy' },
-    ],
-  },
-  weight_scale: {
-    label: '体重秤截图',
-    desc: '提取体重与体脂率',
-    blocks: [
-      { label: '体重', rawText: '95.4 kg', value: 95.4, unit: 'kg', contextHint: 'today', metricTypeHint: 'weight' },
-      { label: '体脂率', rawText: '28.6 %', value: 28.6, unit: '%', contextHint: 'today', metricTypeHint: 'body_fat' },
-    ],
-  },
-  food_photo: {
-    label: '食物照片',
-    desc: '示例：轻食鸡胸肉沙拉',
-    blocks: [
-      { label: '目标热量', rawText: '目标 2000 kcal', value: 2000, unit: 'kcal', contextHint: 'goal' },
-      { label: '动态热量', rawText: '约 390 kcal', value: 390, unit: 'kcal', contextHint: 'active_energy', metricTypeHint: 'active_energy' },
-    ],
-  },
-  lab_report: {
-    label: '体检报告截图',
-    desc: '合成测试指标（尿酸、空腹血糖、甘油三酯）',
-    blocks: [
-      { label: '尿酸', rawText: '462 μmol/L', value: 462, unit: 'μmol/L', contextHint: 'today', metricTypeHint: 'lab_uric_acid' },
-      { label: '空腹血糖', rawText: '5.2 mmol/L', value: 5.2, unit: 'mmol/L', contextHint: 'today', metricTypeHint: 'lab_fasting_glucose' },
-      { label: '甘油三酯', rawText: '1.58 mmol/L', value: 1.58, unit: 'mmol/L', contextHint: 'today', metricTypeHint: 'lab_triglycerides' },
-    ],
-  },
-  gym_log: {
-    label: '健身记录截图',
-    desc: '单次力量训练',
-    blocks: [
-      { label: '练背器械', rawText: '48 分钟', value: 48, unit: '分钟', contextHint: 'single_workout', metricTypeHint: 'strength_training' },
-    ],
-  },
-};
 
 function renderHeader(): string {
   const user = engine.getCurrentUser();
@@ -275,7 +193,7 @@ function renderTodayPage(): string {
       <div class="status-strip">
         <span class="pill pill-primary">${latestMode ? WORK_MODE_LABELS[latestMode] : '今日状态未标记'}</span>
         ${!summary.deviceWorn ? `<span class="pill pill-accent">未佩戴手表（已排除均值）</span>` : ''}
-        ${partner ? `<span class="pill">与${esc(partner.nickname)}共享 ${partner.sharedKeys.length}/7 项</span>` : `<span class="pill">未绑定伴侣 · 默认私密</span>`}
+        ${partner ? `<span class="pill">与${esc(partner.nickname)}共享 ${partner.sharedKeys.length}/6 项</span>` : `<span class="pill">未绑定伴侣 · 默认私密</span>`}
         ${undoEntry ? `<button class="pill pill-accent" id="btn-inline-undo">↶ 撤销：${esc(undoEntry.label)}</button>` : ''}
       </div>
 
@@ -349,10 +267,8 @@ function renderTodayPage(): string {
           <button class="quick-btn" id="btn-water-500"><span class="quick-emoji">🫗</span>喝水 +500</button>
           <button class="quick-btn" id="btn-quick-workout"><span class="quick-emoji">🏃</span>记录运动</button>
           <button class="quick-btn" id="btn-quick-diet"><span class="quick-emoji">🥗</span>记录饮食</button>
-          <button class="quick-btn" id="btn-quick-image"><span class="quick-emoji">🖼️</span>上传截图</button>
           <button class="quick-btn" id="btn-quick-backfill"><span class="quick-emoji">➕</span>快速补录</button>
           <button class="quick-btn" id="btn-quick-unworn"><span class="quick-emoji">⌚</span>没戴手表</button>
-          <button class="quick-btn" id="btn-quick-lab"><span class="quick-emoji">🩺</span>录体检项</button>
         </div>
         <div class="mode-strip">
           <button class="mode-btn ${latestMode === 'wfh' ? 'active' : ''}" id="btn-mode-wfh">居家办公</button>
@@ -428,7 +344,6 @@ function renderTrendsPage(): string {
   const series = engine.getTrendSeries(user.userId, state.trendMetric, start, end);
   const comp = engine.getWorkModeComparison(user.userId, state.trendDays > 0 ? state.trendDays : 90);
   const report = engine.getWeeklyReport(user.userId, engine.getTodayDate());
-  const labs = engine.getLatestLabRecords(user.userId);
 
   const hoverPt = state.trendHoverIdx !== null ? series.points[state.trendHoverIdx] : null;
   const metricTabs: Array<[MetricType, string]> = [
@@ -577,44 +492,6 @@ function renderTrendsPage(): string {
         <p style="font-size:13px; line-height:1.55;">${esc(report.summaryText)}</p>
         <div class="suggestion-item" style="margin-top:10px;">💡 ${esc(report.gentleSuggestion)}</div>
       </section>
-
-      <!-- Annual Lab Checkup History -->
-      <section class="card">
-        <div class="card-head">
-          <h2 class="card-title">年度体检指标对比</h2>
-          <button class="btn-soft" id="btn-open-lab-modal">＋ 新增指标</button>
-        </div>
-        <div class="muted" style="margin-bottom:8px;">仅客观对比参考范围，不提供疾病诊断与药物处方。示例数据为程序合成。</div>
-        ${
-          labs.length === 0
-            ? `<div class="muted">暂无体检记录</div>`
-            : labs
-                .map(({ latest, previous }) => {
-                  const lv = latest.value as LabValue;
-                  const pv = previous?.value as LabValue | undefined;
-                  const statusBadge =
-                    lv.status === 'above_range'
-                      ? `<span class="pill pill-accent">高于参考范围</span>`
-                      : lv.status === 'below_range'
-                        ? `<span class="pill pill-accent">低于参考范围</span>`
-                        : lv.status === 'normal'
-                          ? `<span class="pill pill-primary">参考范围内</span>`
-                          : '';
-                  return `
-                    <div class="record-row">
-                      <div class="record-row-main">
-                        <div class="record-label">${esc(lv.indicatorName)} ${statusBadge}</div>
-                        <div class="record-sub">${esc(latest.localDate)}${lv.referenceRange ? ` · 参考 ${esc(lv.referenceRange)}` : ''}${pv ? ` · 上次 ${esc(pv.numericValue ?? pv.textValue)}` : ''}</div>
-                      </div>
-                      <div class="record-value-col">
-                        <div class="record-val">${esc(lv.numericValue ?? lv.textValue)} ${esc(lv.unit)}</div>
-                      </div>
-                    </div>
-                  `;
-                })
-                .join('')
-        }
-      </section>
     </main>
   `;
 }
@@ -624,6 +501,7 @@ function renderFamilyPage(): string {
   const family = engine.getFamilySpace(user.userId);
   const partner = engine.getPartnerSnapshot(user.userId);
   const encouragements = engine.getEncouragements(user.userId);
+  const achievements = engine.getAchievements(user.userId);
   const selfSummary = engine.getDailySummary(user.userId);
   const partnerId = engine.getDemoPartnerId(user.userId);
   const partnerProfile = engine.getCurrentUser(partnerId);
@@ -678,7 +556,7 @@ function renderFamilyPage(): string {
                   <div class="avatar-circle" style="background:${esc(partner.avatarBg)};border:none;">${esc(partner.avatarEmoji)}</div>
                   <div>
                     <h2 class="card-title">${esc(partner.nickname)}的今日授权视图</h2>
-                    <div class="muted">${partner.workModeLabel ? esc(partner.workModeLabel) : '状态未标记'} · 只读权限 ${partner.sharedKeys.length}/7 项</div>
+                    <div class="muted">${partner.workModeLabel ? esc(partner.workModeLabel) : '状态未标记'} · 只读权限 ${partner.sharedKeys.length}/6 项</div>
                   </div>
                 </div>
                 <button class="btn-soft" id="btn-unbind-family">解除绑定</button>
@@ -705,8 +583,8 @@ function renderFamilyPage(): string {
                   <div class="pm-val ${partner.weightKg === null ? 'private' : ''}">${partner.weightKg !== null ? `${partner.weightKg}kg` : '私密'}</div>
                 </div>
                 <div class="pm-cell">
-                  <div class="pm-label">体检指标</div>
-                  <div class="pm-val ${partner.latestLabs === null ? 'private' : ''}">${partner.latestLabs !== null ? `${partner.latestLabs.length}项` : '私密'}</div>
+                  <div class="pm-label">饮食</div>
+                  <div class="pm-val ${partner.meals === null ? 'private' : ''}">${partner.meals !== null ? `${partner.meals.length}餐` : '私密'}</div>
                 </div>
               </div>
               <div class="weight-meta-grid" style="margin-top:12px;">
@@ -729,6 +607,27 @@ function renderFamilyPage(): string {
                 <button class="btn-soft" data-enc-text="记得喝口温水，别久坐啦">💧 提醒喝水</button>
                 <button class="btn-soft" data-enc-text="今天状态真棒，给你点赞！">🌿 送点赞</button>
               </div>
+            </section>
+
+            <section class="card">
+              <div class="card-head">
+                <h2 class="card-title">双人陪伴徽章</h2>
+                <span class="muted">不做排名</span>
+              </div>
+              <div class="partner-metrics-grid" style="grid-template-columns:repeat(2,1fr);">
+                ${achievements.couple
+                  .map(
+                    (b) => `
+                  <div class="pm-cell" style="${b.unlocked ? 'background:var(--color-primary-soft);' : ''}">
+                    <div style="font-size:20px;">${esc(b.icon)}</div>
+                    <div class="pm-val" style="font-size:13px;">${esc(b.title)}</div>
+                    <div class="pm-label">${b.unlocked ? '已点亮' : `${b.current}/${b.target}${esc(b.unit)}`}</div>
+                  </div>
+                `,
+                  )
+                  .join('')}
+              </div>
+              <div class="muted" style="margin-top:8px;">${esc(achievements.noRankingNotice)}</div>
             </section>
 
             <section class="card">
@@ -790,6 +689,7 @@ function renderFamilyPage(): string {
 function renderProfilePage(): string {
   const user = engine.getCurrentUser();
   const reminders = engine.getReminders(user.userId);
+  const achievements = engine.getAchievements(user.userId);
   const offline = engine.isOfflineMode();
   const queueCount = engine.getOfflineQueueCount(user.userId);
 
@@ -810,7 +710,28 @@ function renderProfilePage(): string {
 
       <section class="card">
         <div class="card-head">
-          <h2 class="card-title">伴侣共享权限（7项独立开关）</h2>
+          <h2 class="card-title">我的坚持徽章（${achievements.unlockedCount}/${achievements.totalCount}）</h2>
+          <span class="muted">不做排名</span>
+        </div>
+        <div class="partner-metrics-grid" style="grid-template-columns:repeat(2,1fr);">
+          ${[...achievements.personal, ...achievements.couple]
+            .map(
+              (b) => `
+              <div class="pm-cell" style="${b.unlocked ? 'background:var(--color-primary-soft);' : ''}">
+                <div style="font-size:20px;">${esc(b.icon)}</div>
+                <div class="pm-val" style="font-size:13px;">${esc(b.title)}</div>
+                <div class="pm-label">${b.unlocked ? '已点亮' : `${b.current}/${b.target}${esc(b.unit)}`}</div>
+              </div>
+            `,
+            )
+            .join('')}
+        </div>
+        <div class="muted" style="margin-top:8px;">${esc(achievements.noRankingNotice)}</div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title">伴侣共享权限（6项独立开关）</h2>
           <span class="muted">默认私密 · 仅只读</span>
         </div>
         ${(Object.keys(SHARE_PERMISSION_LABELS) as SharePermissionKey[])
@@ -837,13 +758,13 @@ function renderProfilePage(): string {
       </section>
 
       <section class="card">
-        <h2 class="card-title" style="margin-bottom:8px;">AI 服务、成本控制与离线模拟</h2>
+        <h2 class="card-title" style="margin-bottom:8px;">纯规则解析与离线模拟</h2>
         <div class="switch-row">
           <div>
-            <div style="font-size:13px;">启用 AI 辅助解析</div>
-            <div class="muted">本月已用 ${user.aiUsedThisMonth}/${user.aiMonthlyQuota} 次 · 关闭后规则引擎仍可用</div>
+            <div style="font-size:13px;">零 AI 成本规则引擎</div>
+            <div class="muted">不调用外部大模型或付费视觉 API，保护隐私且长期零成本</div>
           </div>
-          <button class="toggle ${user.aiEnabled ? 'on' : ''}" id="btn-toggle-ai" aria-pressed="${user.aiEnabled}"></button>
+          <span class="pill pill-primary">已启用</span>
         </div>
         <div class="switch-row">
           <div>
@@ -928,11 +849,10 @@ function renderVoiceSheet(): string {
         <textarea class="voice-textarea" id="voice-input" placeholder="直接说或输入，例如：今天走了八千三百步，喝水两升">${esc(state.voiceText)}</textarea>
 
         <div class="example-chips">
-          ${VOICE_EXAMPLES.slice(0, 8)
+          ${VOICE_EXAMPLES.slice(0, 9)
             .map((ex, i) => `<button class="example-chip" data-example-idx="${i}">${esc(ex)}</button>`)
             .join('')}
-          <button class="example-chip" data-example-idx="10">今天尿酸五百五十一</button>
-          <button class="example-chip" data-example-idx="11">越权测试：帮老婆改体重</button>
+          <button class="example-chip" data-example-idx="9">越权测试：帮老婆改体重</button>
         </div>
 
         <div class="voice-action-bar">
@@ -952,10 +872,9 @@ function renderVoiceSheet(): string {
             ? `<div style="margin-top:12px;border-top:1px solid var(--border-hairline);padding-top:10px;">
                 <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
                   <strong style="font-size:13px;">结构化确认卡片</strong>
-                  <span class="pill">引擎：${res.engine === 'rule' ? '本地规则优先' : res.engine === 'llm' ? 'AI增强' : '规则回退'}</span>
+                  <span class="pill">引擎：本地规则引擎</span>
                 </div>
                 ${res.warnings.map((w) => `<div class="suggestion-item" style="background:var(--color-accent-soft);margin-bottom:6px;">${esc(w)}</div>`).join('')}
-                ${res.aiFallbackReason ? `<div class="muted" style="margin-bottom:6px;">${esc(res.aiFallbackReason)}</div>` : ''}
                 ${res.candidates
                   .map(
                     (c, idx) => `
@@ -982,86 +901,6 @@ function renderVoiceSheet(): string {
               </div>`
             : ''
         }
-      </div>
-    </div>
-  `;
-}
-
-function renderImageSheet(): string {
-  if (!state.imageOpen) return '';
-  const v = state.imageValidation;
-  return `
-    <div class="sheet-backdrop" id="image-backdrop">
-      <div class="sheet-panel" role="dialog" aria-label="截图智能识别确认">
-        <div class="sheet-handle"></div>
-        <div class="sheet-header">
-          <h2 class="sheet-title">上传截图智能识别</h2>
-          <button class="muted" id="btn-close-image">关闭</button>
-        </div>
-        <div class="muted" style="margin-bottom:8px;">支持 7 类健康截图，临时副本处理后立即删除；自动拦截全年平均、7日平均与热量目标混淆。</div>
-        <div class="metric-chip-scroll" style="margin-bottom:10px;">
-          ${(Object.keys(IMAGE_PRESETS) as ImageScreenshotType[])
-            .map(
-              (t) => `<button class="chip-btn ${state.imageType === t ? 'active' : ''}" data-img-type="${t}">${esc(IMAGE_PRESETS[t].label)}</button>`,
-            )
-            .join('')}
-        </div>
-        <div class="suggestion-item" style="margin-bottom:10px;">示例内容：${esc(IMAGE_PRESETS[state.imageType].desc)}</div>
-        <div class="form-row">
-          <button class="btn-primary" id="btn-run-img-ocr">运行示例识别校验</button>
-          <label class="btn-outline" style="cursor:pointer;display:flex;align-items:center;justify-content:center;">
-            选择本地图片
-            <input type="file" accept="image/*" id="input-local-img" style="display:none;" />
-          </label>
-        </div>
-
-        ${
-          v
-            ? `<div style="margin-top:12px;border-top:1px solid var(--border-hairline);padding-top:10px;">
-                ${v.isDuplicate ? `<div class="suggestion-item" style="background:var(--color-danger-soft);color:var(--color-danger);margin-bottom:8px;">⚠️ 检测到重复截图指纹，已拦截重复导入！</div>` : ''}
-                <strong style="font-size:12px;color:var(--color-primary);">✅ 可导入指标（${v.acceptedCandidates.length}）</strong>
-                ${v.acceptedCandidates
-                  .map(
-                    (c) => `<div class="candidate-card"><div style="display:flex;justify-content:space-between;"><span>${esc(c.label)}</span><strong>${esc(c.displayValue)}</strong></div>${c.lowConfidenceReason ? `<div class="muted">${esc(c.lowConfidenceReason)}</div>` : ''}</div>`,
-                  )
-                  .join('')}
-                <strong style="display:block;font-size:12px;color:var(--color-accent);margin-top:10px;">🛡️ 防误识已拦截（${v.ignoredBlocks.length}）</strong>
-                ${v.ignoredBlocks
-                  .map((b) => `<div class="record-row"><div class="record-row-main"><div class="record-label">${esc(b.label)}（${esc(b.rawText)}）</div><div class="record-sub">${esc(b.reason)}</div></div></div>`)
-                  .join('')}
-                <button class="btn-primary" id="btn-confirm-img-import" style="margin-top:12px;" ${v.isDuplicate || v.acceptedCandidates.length === 0 ? 'disabled' : ''}>确认导入 ${v.acceptedCandidates.length} 项指标</button>
-              </div>`
-            : ''
-        }
-      </div>
-    </div>
-  `;
-}
-
-function renderLabModal(): string {
-  if (!state.labModalOpen) return '';
-  return `
-    <div class="sheet-backdrop" id="lab-backdrop">
-      <div class="sheet-panel" role="dialog" aria-label="录入体检指标">
-        <div class="sheet-handle"></div>
-        <div class="sheet-header">
-          <h2 class="sheet-title">录入体检指标</h2>
-          <button class="muted" id="btn-close-lab">关闭</button>
-        </div>
-        <label class="field-label">指标类型
-          <select class="field-select" id="lab-metric-select">
-            ${LAB_METRIC_TYPES.map((t) => `<option value="${t}">${esc(METRIC_META_MAP[t].label)} (${esc(METRIC_META_MAP[t].defaultUnit || '定性')})</option>`).join('')}
-          </select>
-        </label>
-        <div class="form-row">
-          <label class="field-label">检查值（数值或阴性/阳性）<input class="field-input" id="lab-value-input" placeholder="例如 420 或 阴性" /></label>
-          <label class="field-label">检查日期<input class="field-input" id="lab-date-input" type="date" value="${esc(engine.getTodayDate())}" /></label>
-        </div>
-        <div class="form-row">
-          <label class="field-label">医院/机构<input class="field-input" id="lab-hospital-input" placeholder="选填" /></label>
-          <label class="field-label">复查日期<input class="field-input" id="lab-review-input" type="date" /></label>
-        </div>
-        <button class="btn-primary" id="btn-save-lab" style="margin-top:14px;">保存体检记录</button>
       </div>
     </div>
   `;
@@ -1108,11 +947,10 @@ function renderPrivacyModal(): string {
           <button class="muted" id="btn-close-privacy">关闭</button>
         </div>
         <div class="suggestion-list">
-          <div class="suggestion-item">1. 最小化收集：仅保存你主动输入的健康记录，不读取通讯录与定位。</div>
-          <div class="suggestion-item">2. 默认私密：7 项伴侣共享权限独立开关，解绑后即时撤权。</div>
-          <div class="suggestion-item">3. 阅后即焚：语音与上传截图仅用于本次识别，临时副本处理后立即删除。</div>
-          <div class="suggestion-item">4. AI 脱敏：调用外部模型前剥离昵称、OpenID、医院名，可随时关闭 AI。</div>
-          <div class="suggestion-item">5. 微信权限：scope.record（按住说话）、wx.chooseMedia（上传截图）、订阅消息（可选）。</div>
+          <div class="suggestion-item">1. 最小化收集：仅保存你主动输入的日常运动、体重、饮水、睡眠与饮食文字记录，不收集体检/医疗数据。</div>
+          <div class="suggestion-item">2. 默认私密：6 项伴侣共享权限独立开关，解绑后即时撤权。</div>
+          <div class="suggestion-item">3. 零外部 AI 传输：纯规则解析，不向第三方大模型或视觉识别服务发送任何个人数据。</div>
+          <div class="suggestion-item">4. 微信权限：微信同声传译语音插件（按需使用，支持纯文字）、剪贴板（导出备份）、订阅消息（可选）。</div>
         </div>
       </div>
     </div>
@@ -1213,23 +1051,15 @@ function drawCanvases(): void {
   }
 }
 
-async function runParse(text: string): Promise<void> {
+function runParse(text: string): void {
   const user = engine.getCurrentUser();
   state.voiceText = text;
-  const result = await extractHealthInputHybrid(
-    text,
-    {
-      referenceDate: new Date(),
-      timeZone: user.timezone,
-      source: 'voice_rule',
-      recentRecords: engine.getUserRecords(user.userId),
-    },
-    {
-      aiEnabled: user.aiEnabled,
-      monthlyQuota: user.aiMonthlyQuota,
-      usedThisMonth: user.aiUsedThisMonth,
-    },
-  );
+  const result = parseHealthInputRuleBased(text, {
+    referenceDate: new Date(),
+    timeZone: user.timezone,
+    source: 'voice_rule',
+    recentRecords: engine.getUserRecords(user.userId),
+  });
   state.parseResult = result;
   render();
 }
@@ -1254,7 +1084,6 @@ function bindEvents(): void {
     const nextId = user.userId === DEMO_USER_LIN_ID ? DEMO_USER_SU_ID : DEMO_USER_LIN_ID;
     engine.switchActiveUser(nextId);
     state.parseResult = null;
-    state.imageValidation = null;
     state.confirmDeleteStep = 0;
     showToast(`已切换至「${engine.getCurrentUser().nickname}」视角`);
   };
@@ -1314,19 +1143,9 @@ function bindEvents(): void {
       );
     });
   });
-  document.getElementById('btn-quick-image')?.addEventListener('click', () => {
-    state.toast = null;
-    state.imageOpen = true;
-    render();
-  });
   document.getElementById('btn-quick-backfill')?.addEventListener('click', () => {
     state.toast = null;
     state.manualBackfillOpen = true;
-    render();
-  });
-  document.getElementById('btn-quick-lab')?.addEventListener('click', () => {
-    state.toast = null;
-    state.labModalOpen = true;
     render();
   });
 
@@ -1373,11 +1192,6 @@ function bindEvents(): void {
   });
   document.getElementById('custom-end')?.addEventListener('change', (e) => {
     state.customEnd = (e.target as HTMLInputElement).value;
-    render();
-  });
-  document.getElementById('btn-open-lab-modal')?.addEventListener('click', () => {
-    state.toast = null;
-    state.labModalOpen = true;
     render();
   });
 
@@ -1435,10 +1249,6 @@ function bindEvents(): void {
     });
     showToast('健康目标已更新');
   });
-  document.getElementById('btn-toggle-ai')?.addEventListener('click', () => {
-    engine.setAiEnabled(user.userId, !user.aiEnabled);
-    showToast(!user.aiEnabled ? '已开启 AI 辅助解析' : '已关闭 AI 服务，仅使用本地规则解析');
-  });
   document.getElementById('btn-toggle-offline')?.addEventListener('click', () => {
     const next = !engine.isOfflineMode();
     engine.setOfflineMode(next);
@@ -1450,7 +1260,7 @@ function bindEvents(): void {
     }
   });
   document.getElementById('btn-add-reminder')?.addEventListener('click', () => {
-    engine.addReminder(user.userId, '血脂与尿酸季度复查提醒', addDaysToLocalDate(today, 30), 'lab_review', false);
+    engine.addReminder(user.userId, '每周日晚温和回顾健康周报', addDaysToLocalDate(today, 7), 'weekly_report', false);
     showToast('浏览器无微信订阅弹窗，已降级为应用内待办');
   });
   document.getElementById('btn-export-json')?.addEventListener('click', () => {
@@ -1580,103 +1390,6 @@ function bindEvents(): void {
     else showToast(`已保存 ${res.savedRecords.length} 条记录`, Boolean(res.undoEntry));
   });
 
-  // Image sheet controls
-  document.getElementById('btn-close-image')?.addEventListener('click', () => {
-    state.imageOpen = false;
-    render();
-  });
-  document.getElementById('image-backdrop')?.addEventListener('click', (e) => {
-    if (e.target === e.currentTarget) {
-      state.imageOpen = false;
-      render();
-    }
-  });
-  document.querySelectorAll<HTMLButtonElement>('[data-img-type]').forEach((btn) => {
-    btn.onclick = () => {
-      state.imageType = btn.dataset.imgType as ImageScreenshotType;
-      state.imageValidation = null;
-      render();
-    };
-  });
-  const runPresetOcr = () => {
-    const preset = IMAGE_PRESETS[state.imageType];
-    state.imageValidation = validateImageExtraction({
-      imageType: state.imageType,
-      localDate: today,
-      blocks: preset.blocks,
-      existingFingerprints: engine.getExistingFingerprints(user.userId),
-    });
-    render();
-  };
-  document.getElementById('btn-run-img-ocr')?.addEventListener('click', runPresetOcr);
-  document.getElementById('input-local-img')?.addEventListener('change', runPresetOcr);
-  document.getElementById('btn-confirm-img-import')?.addEventListener('click', () => {
-    const v = state.imageValidation;
-    if (!v || v.isDuplicate) return;
-    const res = engine.commitCandidates({
-      authenticatedUserId: user.userId,
-      candidates: v.acceptedCandidates,
-      imageFingerprint: v.fingerprint,
-      rawUtterance: `${v.imageType} 截图识别`,
-    });
-    state.imageOpen = false;
-    state.imageValidation = null;
-    showToast(`截图识别已导入 ${res.savedRecords.length} 项指标（临时原图已丢弃）`, Boolean(res.undoEntry));
-  });
-
-  // Lab modal controls
-  document.getElementById('btn-close-lab')?.addEventListener('click', () => {
-    state.labModalOpen = false;
-    render();
-  });
-  document.getElementById('btn-save-lab')?.addEventListener('click', () => {
-    const metricType = (document.getElementById('lab-metric-select') as HTMLSelectElement).value as MetricType;
-    const rawVal = (document.getElementById('lab-value-input') as HTMLInputElement).value.trim();
-    const localDate = (document.getElementById('lab-date-input') as HTMLInputElement).value || today;
-    const hospital = (document.getElementById('lab-hospital-input') as HTMLInputElement).value.trim();
-    const reviewDate = (document.getElementById('lab-review-input') as HTMLInputElement).value;
-    if (!rawVal) {
-      showToast('请输入检查数值或定性结果');
-      return;
-    }
-    const meta = METRIC_META_MAP[metricType];
-    const isNum = !Number.isNaN(Number(rawVal)) && metricType !== 'lab_h_pylori';
-    const numVal = isNum ? Number(rawVal) : undefined;
-    const labVal: LabValue = {
-      indicatorName: meta.label,
-      numericValue: numVal,
-      textValue: isNum ? undefined : rawVal,
-      unit: meta.defaultUnit,
-      hospital: hospital || '自填体检记录',
-      referenceRange: meta.refText,
-      refMin: meta.refMin,
-      refMax: meta.refMax,
-      reviewDate: reviewDate || undefined,
-      measurementSource: '手动录入体检报告',
-      status: evaluateLabStatus(metricType, numVal, isNum ? undefined : rawVal, meta.refMin, meta.refMax),
-    };
-    quickCommitSingle(
-      {
-        candidateId: `lab_${Date.now()}`,
-        intent: 'create',
-        metricType,
-        category: 'lab',
-        label: meta.label,
-        value: labVal,
-        unit: meta.defaultUnit,
-        displayValue: `${rawVal} ${meta.defaultUnit}`.trim(),
-        localDate,
-        entryMode: 'point',
-        confidence: 1,
-        needsConfirmation: false,
-        source: 'manual',
-      },
-      `已保存体检指标：${meta.label}`,
-    );
-    state.labModalOpen = false;
-    render();
-  });
-
   // Backfill modal controls
   document.getElementById('btn-close-backfill')?.addEventListener('click', () => {
     state.manualBackfillOpen = false;
@@ -1724,8 +1437,6 @@ function render(): void {
   document.documentElement.setAttribute('data-theme', state.theme);
   const anySheetOpen =
     state.voiceOpen ||
-    state.imageOpen ||
-    state.labModalOpen ||
     state.manualBackfillOpen ||
     state.privacyModalOpen;
   document.documentElement.style.overflow = anySheetOpen ? 'hidden' : '';
@@ -1749,8 +1460,6 @@ function render(): void {
       ${renderTabBar()}
     </div>
     ${renderVoiceSheet()}
-    ${renderImageSheet()}
-    ${renderLabModal()}
     ${renderBackfillModal()}
     ${renderPrivacyModal()}
     ${

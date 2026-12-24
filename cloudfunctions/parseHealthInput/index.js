@@ -294,7 +294,7 @@ function calculateCrossMidnightSleep(bedHour, bedMinute, wakeHour, wakeMinute) {
 // shared/parser/intentClassifier.ts
 function detectUnauthorizedPartnerEdit(text) {
   const partnerRef = /(老婆|老公|媳妇|太太|伴侣|苏晴|她|他)/;
-  const editVerb = /(改|修改|更新|记录|删|删除|写成|改成|调成|帮.{0,3}记|把.{0,6}(体重|步数|喝水|运动|尿酸|血压))/;
+  const editVerb = /(改|修改|更新|记录|删|删除|写成|改成|调成|帮.{0,3}记|把.{0,6}(体重|步数|喝水|运动|睡眠))/;
   return partnerRef.test(text) && editVerb.test(text) && !/一起|共同|陪/.test(text);
 }
 function detectModifyIntent(text) {
@@ -383,7 +383,6 @@ var METRIC_META_MAP = {
   bmi: { type: "bmi", label: "BMI", category: "body", defaultUnit: "kg/m\xB2", min: 10, max: 60 },
   waist: { type: "waist", label: "\u8170\u56F4", category: "body", defaultUnit: "cm", min: 45, max: 180 },
   body_fat: { type: "body_fat", label: "\u4F53\u8102\u7387", category: "body", defaultUnit: "%", min: 3, max: 65 },
-  blood_pressure: { type: "blood_pressure", label: "\u8840\u538B", category: "body", defaultUnit: "mmHg" },
   resting_hr: { type: "resting_hr", label: "\u9759\u606F\u5FC3\u7387", category: "body", defaultUnit: "bpm", min: 30, max: 140 },
   hrv: { type: "hrv", label: "HRV", category: "body", defaultUnit: "ms", min: 5, max: 250 },
   vo2_max: { type: "vo2_max", label: "\u6709\u6C27\u9002\u80FD", category: "body", defaultUnit: "mL/kg/min", min: 15, max: 90 },
@@ -405,21 +404,7 @@ var METRIC_META_MAP = {
   meal_breakfast: { type: "meal_breakfast", label: "\u65E9\u9910", category: "diet", defaultUnit: "\u9910" },
   meal_lunch: { type: "meal_lunch", label: "\u5348\u9910", category: "diet", defaultUnit: "\u9910" },
   meal_dinner: { type: "meal_dinner", label: "\u665A\u9910", category: "diet", defaultUnit: "\u9910" },
-  meal_snack: { type: "meal_snack", label: "\u52A0\u9910", category: "diet", defaultUnit: "\u9910" },
-  lab_uric_acid: { type: "lab_uric_acid", label: "\u5C3F\u9178", category: "lab", defaultUnit: "\u03BCmol/L", min: 50, max: 1200, refMin: 150, refMax: 420, refText: "150-420 \u03BCmol/L\uFF08\u6210\u4EBA\u53C2\u8003\uFF09" },
-  lab_alt: { type: "lab_alt", label: "ALT \u8C37\u4E19\u8F6C\u6C28\u9176", category: "lab", defaultUnit: "U/L", min: 1, max: 1e3, refMin: 0, refMax: 40, refText: "0-40 U/L" },
-  lab_ast: { type: "lab_ast", label: "AST \u8C37\u8349\u8F6C\u6C28\u9176", category: "lab", defaultUnit: "U/L", min: 1, max: 1e3, refMin: 0, refMax: 40, refText: "0-40 U/L" },
-  lab_ggt: { type: "lab_ggt", label: "GGT \u8C37\u6C28\u9170\u8F6C\u79FB\u9176", category: "lab", defaultUnit: "U/L", min: 1, max: 1e3, refMin: 0, refMax: 50, refText: "0-50 U/L" },
-  lab_total_cholesterol: { type: "lab_total_cholesterol", label: "\u603B\u80C6\u56FA\u9187", category: "lab", defaultUnit: "mmol/L", min: 0.5, max: 20, refMin: 2.8, refMax: 5.2, refText: "2.8-5.2 mmol/L" },
-  lab_ldl: { type: "lab_ldl", label: "LDL \u4F4E\u5BC6\u5EA6\u8102\u86CB\u767D", category: "lab", defaultUnit: "mmol/L", min: 0.2, max: 15, refMin: 0, refMax: 3.4, refText: "< 3.4 mmol/L" },
-  lab_hdl: { type: "lab_hdl", label: "HDL \u9AD8\u5BC6\u5EA6\u8102\u86CB\u767D", category: "lab", defaultUnit: "mmol/L", min: 0.2, max: 6, refMin: 1, refMax: 2.2, refText: "\u2265 1.0 mmol/L" },
-  lab_triglycerides: { type: "lab_triglycerides", label: "\u7518\u6CB9\u4E09\u916F", category: "lab", defaultUnit: "mmol/L", min: 0.1, max: 30, refMin: 0, refMax: 1.7, refText: "< 1.7 mmol/L" },
-  lab_apob: { type: "lab_apob", label: "ApoB \u8F7D\u8102\u86CB\u767DB", category: "lab", defaultUnit: "g/L", min: 0.1, max: 5, refMin: 0.6, refMax: 1.1, refText: "0.6-1.1 g/L" },
-  lab_fasting_glucose: { type: "lab_fasting_glucose", label: "\u7A7A\u8179\u8840\u7CD6", category: "lab", defaultUnit: "mmol/L", min: 1.5, max: 30, refMin: 3.9, refMax: 6.1, refText: "3.9-6.1 mmol/L" },
-  lab_hba1c: { type: "lab_hba1c", label: "HbA1c \u7CD6\u5316\u8840\u7EA2\u86CB\u767D", category: "lab", defaultUnit: "%", min: 3, max: 18, refMin: 4, refMax: 6, refText: "4.0-6.0 %" },
-  lab_creatinine: { type: "lab_creatinine", label: "\u808C\u9150", category: "lab", defaultUnit: "\u03BCmol/L", min: 10, max: 1500, refMin: 41, refMax: 111, refText: "41-111 \u03BCmol/L" },
-  lab_h_pylori: { type: "lab_h_pylori", label: "\u5E7D\u95E8\u87BA\u6746\u83CC", category: "lab", defaultUnit: "", refText: "\u9634\u6027" },
-  lab_custom: { type: "lab_custom", label: "\u81EA\u5B9A\u4E49\u4F53\u68C0\u6307\u6807", category: "lab", defaultUnit: "" }
+  meal_snack: { type: "meal_snack", label: "\u52A0\u9910", category: "diet", defaultUnit: "\u9910" }
 };
 var HEALTH_PARSE_JSON_SCHEMA = {
   $schema: "https://json-schema.org/draft/2020-12/schema",
@@ -439,7 +424,7 @@ var HEALTH_PARSE_JSON_SCHEMA = {
         required: ["metricType", "category", "value", "unit", "localDate", "entryMode", "confidence"],
         properties: {
           metricType: { type: "string", enum: Object.keys(METRIC_META_MAP) },
-          category: { type: "string", enum: ["body", "exercise", "lifestyle", "diet", "lab"] },
+          category: { type: "string", enum: ["body", "exercise", "lifestyle", "diet"] },
           value: {},
           unit: { type: "string" },
           localDate: { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$" },
@@ -477,121 +462,43 @@ function derivePublicUserId(openId) {
   return `usr_${computeSimpleHash(`health_duo_uid_v1|${openId}`)}`;
 }
 
-// shared/validation/recordValidator.ts
-var LOCAL_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-function isValidLocalDate(dateStr) {
-  if (!LOCAL_DATE_RE.test(dateStr)) return false;
-  const [y, m, d] = dateStr.split("-").map((n) => Number.parseInt(n, 10));
-  const dt = new Date(Date.UTC(y, m - 1, d));
-  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
-}
-function evaluateLabStatus(metricType, numericValue, textValue, refMin, refMax) {
-  if (metricType === "lab_h_pylori") {
-    if (!textValue) return "unknown";
-    if (textValue.includes("\u9634")) return "normal";
-    if (textValue.includes("\u9633")) return "above_range";
-    return "unknown";
-  }
-  if (typeof numericValue !== "number" || Number.isNaN(numericValue)) return "unknown";
-  const meta = METRIC_META_MAP[metricType];
-  const min = refMin ?? meta?.refMin;
-  const max = refMax ?? meta?.refMax;
-  if (typeof max === "number" && numericValue > max) return "above_range";
-  if (typeof min === "number" && numericValue < min) return "below_range";
-  if (typeof min === "number" || typeof max === "number") return "normal";
-  return "unknown";
-}
-function validateParsedCandidate(candidate) {
-  const issues = [];
-  const meta = METRIC_META_MAP[candidate.metricType];
-  if (!meta) {
-    issues.push({ field: "metricType", message: `\u4E0D\u652F\u6301\u7684\u6307\u6807\u7C7B\u578B: ${candidate.metricType}`, severity: "error" });
-    return { valid: false, issues };
-  }
-  if (!isValidLocalDate(candidate.localDate)) {
-    issues.push({ field: "localDate", message: `\u65E5\u671F\u683C\u5F0F\u65E0\u6548: ${candidate.localDate}`, severity: "error" });
-  }
-  if (candidate.confidence < 0 || candidate.confidence > 1 || Number.isNaN(candidate.confidence)) {
-    issues.push({ field: "confidence", message: "\u7F6E\u4FE1\u5EA6\u5FC5\u987B\u5728 0 \u5230 1 \u4E4B\u95F4", severity: "error" });
-  }
-  if (candidate.metricType === "blood_pressure") {
-    const bp = candidate.value;
-    if (!bp || typeof bp.systolic !== "number" || typeof bp.diastolic !== "number") {
-      issues.push({ field: "value", message: "\u8840\u538B\u9700\u8981\u540C\u65F6\u5305\u542B\u6536\u7F29\u538B\u548C\u8212\u5F20\u538B", severity: "error" });
-    } else if (bp.systolic < 60 || bp.systolic > 260 || bp.diastolic < 30 || bp.diastolic > 160) {
-      issues.push({ field: "value", message: "\u8840\u538B\u6570\u503C\u8D85\u51FA\u5E38\u89C1\u751F\u7406\u8303\u56F4\uFF0C\u8BF7\u590D\u6838", severity: "error" });
-    } else if (bp.systolic <= bp.diastolic) {
-      issues.push({ field: "value", message: "\u6536\u7F29\u538B\u5E94\u5927\u4E8E\u8212\u5F20\u538B\uFF0C\u8BF7\u786E\u8BA4\u987A\u5E8F", severity: "error" });
-    }
-  } else if (candidate.metricType === "sleep") {
-    const sl = candidate.value;
-    if (!sl || typeof sl.durationMinutes !== "number" || sl.durationMinutes < 10 || sl.durationMinutes > 1200) {
-      issues.push({ field: "value", message: "\u7761\u7720\u65F6\u957F\u8D85\u51FA\u5408\u7406\u8303\u56F4\uFF0810~1200 \u5206\u949F\uFF09", severity: "error" });
-    }
-  } else if (candidate.metricType === "strength_training" || candidate.metricType === "cardio_training" || candidate.metricType === "outdoor_activity") {
-    const wk = candidate.value;
-    if (!wk || !wk.activityName || typeof wk.durationMinutes !== "number" || wk.durationMinutes < 1 || wk.durationMinutes > 600) {
-      issues.push({ field: "value", message: "\u8FD0\u52A8\u8BB0\u5F55\u9700\u5305\u542B\u540D\u79F0\u548C\u6709\u6548\u65F6\u957F", severity: "error" });
-    }
-  } else if (meta.category === "lab") {
-    const lab = candidate.value;
-    if (!lab || !lab.textValue && typeof lab.numericValue !== "number") {
-      issues.push({ field: "value", message: "\u4F53\u68C0\u6307\u6807\u9700\u8981\u6709\u6548\u6570\u503C\u6216\u5B9A\u6027\u7ED3\u679C", severity: "error" });
-    } else if (typeof lab.numericValue === "number") {
-      if (typeof meta.min === "number" && lab.numericValue < meta.min) {
-        issues.push({ field: "value", message: `${meta.label} \u6570\u503C\u8FC7\u4F4E\uFF0C\u8BF7\u590D\u6838`, severity: "error" });
-      }
-      if (typeof meta.max === "number" && lab.numericValue > meta.max) {
-        issues.push({ field: "value", message: `${meta.label} \u6570\u503C\u8FC7\u9AD8\uFF0C\u8BF7\u590D\u6838`, severity: "error" });
-      }
-    }
-  } else if (candidate.metricType === "device_worn" || candidate.metricType === "stayed_up_late") {
-    if (typeof candidate.value !== "boolean") {
-      issues.push({ field: "value", message: `${meta.label} \u5FC5\u987B\u4E3A\u5E03\u5C14\u72B6\u6001\u503C`, severity: "error" });
-    }
-  } else if (candidate.metricType === "work_mode") {
-    if (!["wfh", "office", "rest", "travel"].includes(String(candidate.value))) {
-      issues.push({ field: "value", message: "\u4E0D\u652F\u6301\u7684\u529E\u516C\u6A21\u5F0F\u679A\u4E3E\u503C", severity: "error" });
-    }
-  } else if (meta.category === "diet") {
-    const meal = candidate.value;
-    if (!meal || !Array.isArray(meal.items) || meal.items.length === 0) {
-      issues.push({ field: "value", message: "\u996E\u98DF\u8BB0\u5F55\u9700\u5305\u542B\u81F3\u5C11\u4E00\u9879\u98DF\u7269", severity: "error" });
-    }
-  } else if (typeof meta.min === "number" || typeof meta.max === "number") {
-    if (typeof candidate.value !== "number" || Number.isNaN(candidate.value) || !Number.isFinite(candidate.value)) {
-      issues.push({ field: "value", message: `${meta.label} \u5FC5\u987B\u4E3A\u6709\u6548\u6570\u503C`, severity: "error" });
-    } else {
-      if (typeof meta.min === "number" && candidate.value < meta.min) {
-        issues.push({ field: "value", message: `${meta.label} \u4E0D\u80FD\u4F4E\u4E8E ${meta.min} ${meta.defaultUnit}`, severity: "error" });
-      }
-      if (typeof meta.max === "number" && candidate.value > meta.max) {
-        issues.push({ field: "value", message: `${meta.label} \u4E0D\u80FD\u9AD8\u4E8E ${meta.max} ${meta.defaultUnit}`, severity: "error" });
-      }
-    }
-  }
-  if (candidate.confidence < 0.75) {
-    issues.push({
-      field: "confidence",
-      message: candidate.lowConfidenceReason ?? "\u7F6E\u4FE1\u5EA6\u8F83\u4F4E\uFF0C\u8BF7\u786E\u8BA4\u540E\u518D\u4FDD\u5B58",
-      severity: "warning"
-    });
-  }
-  return {
-    valid: !issues.some((i) => i.severity === "error"),
-    issues
-  };
-}
-
 // shared/parser/ruleParser.ts
-var STRENGTH_KEYWORDS = ["\u7EC3\u80CC", "\u7EC3\u80F8", "\u7EC3\u817F", "\u7EC3\u80A9", "\u7EC3\u624B\u81C2", "\u529B\u91CF\u8BAD\u7EC3", "\u4E3E\u94C1", "\u6DF1\u8E72", "\u786C\u62C9", "\u5367\u63A8", "\u54D1\u94C3", "\u5F15\u4F53\u5411\u4E0A", "\u6838\u5FC3\u8BAD\u7EC3", "\u5668\u68B0"];
-var CARDIO_KEYWORDS = ["\u692D\u5706\u673A", "\u8DD1\u6B65", "\u6162\u8DD1", "\u5FEB\u8D70", "\u9A91\u8F66", "\u52A8\u611F\u5355\u8F66", "\u6E38\u6CF3", "\u5212\u8239\u673A", "\u8DF3\u7EF3", "\u722C\u697C", "\u722C\u5761", "\u6709\u6C27"];
-var OUTDOOR_KEYWORDS = ["\u6563\u6B65", "\u905B\u5F2F", "\u5F92\u6B65", "\u722C\u5C71", "\u9A91\u884C", "\u6237\u5916", "\u516C\u56ED\u8D70"];
+var STRENGTH_KEYWORDS = [
+  "\u7EC3\u80CC",
+  "\u7EC3\u80F8",
+  "\u7EC3\u817F",
+  "\u7EC3\u80A9",
+  "\u7EC3\u624B\u81C2",
+  "\u529B\u91CF\u8BAD\u7EC3",
+  "\u4E3E\u94C1",
+  "\u6DF1\u8E72",
+  "\u786C\u62C9",
+  "\u5367\u63A8",
+  "\u54D1\u94C3",
+  "\u5F15\u4F53\u5411\u4E0A",
+  "\u6838\u5FC3\u8BAD\u7EC3",
+  "\u5668\u68B0",
+  "\u5065\u8EAB"
+];
+var CARDIO_KEYWORDS = [
+  "\u692D\u5706\u673A",
+  "\u8DD1\u6B65",
+  "\u6162\u8DD1",
+  "\u5FEB\u8D70",
+  "\u9A91\u8F66",
+  "\u52A8\u611F\u5355\u8F66",
+  "\u6E38\u6CF3",
+  "\u5212\u8239\u673A",
+  "\u8DF3\u7EF3",
+  "\u722C\u697C",
+  "\u722C\u5761",
+  "\u6709\u6C27",
+  "\u745C\u4F3D",
+  "\u666E\u62C9\u63D0",
+  "\u7FBD\u6BDB\u7403"
+];
+var OUTDOOR_KEYWORDS = ["\u6563\u6B65", "\u905B\u5F2F", "\u8D70\u8DEF", "\u5F92\u6B65", "\u722C\u5C71", "\u9A91\u884C", "\u6237\u5916", "\u516C\u56ED\u8D70"];
 function formatCandidateDisplay(metricType, value, unit) {
-  if (metricType === "blood_pressure") {
-    const bp = value;
-    return `${bp.systolic}/${bp.diastolic} mmHg`;
-  }
   if (metricType === "sleep") {
     const sl = value;
     const h = Math.floor(sl.durationMinutes / 60);
@@ -612,69 +519,9 @@ function formatCandidateDisplay(metricType, value, unit) {
   }
   if (metricType.startsWith("meal_")) {
     const meal = value;
-    return `${meal.items.join("\u3001")}${meal.estimatedCalories ? `\uFF08\u7EA6 ${meal.estimatedCalories} kcal\uFF0C\u4F30\u7B97\u503C\uFF09` : ""}`;
-  }
-  if (metricType.startsWith("lab_")) {
-    const lab = value;
-    return `${lab.numericValue ?? lab.textValue ?? ""} ${lab.unit}`.trim();
+    return meal.items.join("\u3001");
   }
   return `${value}${unit ? ` ${unit}` : ""}`;
-}
-function makeFoodEstimate(items) {
-  const dict = {
-    \u9E21\u86CB: [75, 6.5, 5, 0.5],
-    \u725B\u5976: [130, 7, 7, 10],
-    \u732A\u811A\u996D: [680, 28, 32, 70],
-    \u677F\u70E7\u9E21\u817F\u5821: [430, 24, 17, 45],
-    \u9E21\u817F\u5821: [430, 24, 17, 45],
-    \u9EA6\u5F53\u52B3: [0, 0, 0, 0],
-    \u7C73\u996D: [230, 4.5, 0.5, 50],
-    \u71D5\u9EA6: [150, 5, 2.5, 27],
-    \u725B\u8089: [200, 26, 10, 0],
-    \u9E21\u80F8\u8089: [165, 31, 3.5, 0],
-    \u6C99\u62C9: [120, 4, 7, 10],
-    \u9178\u5976: [110, 5, 3.5, 14],
-    \u9999\u8549: [95, 1, 0.3, 24],
-    \u9762\u5305: [160, 5, 3, 28],
-    \u5496\u5561: [15, 0.3, 0, 3],
-    \u62FF\u94C1: [140, 7, 6, 12],
-    \u9762\u6761: [320, 10, 3, 62],
-    \u997A\u5B50: [380, 14, 14, 48]
-  };
-  let totalCal = 0;
-  let totalP = 0;
-  let totalF = 0;
-  let totalC = 0;
-  let matched = 0;
-  for (const rawItem of items) {
-    let multiplier = 1;
-    const qtyMatch = rawItem.match(/([一二两三四五\d]+)(?:个|杯|碗|份|片|根)/);
-    if (qtyMatch) {
-      const q = parseChineseNumber(qtyMatch[1]);
-      if (q !== null && q > 0 && q <= 10) multiplier = q;
-    }
-    let itemMatched = false;
-    for (const [kw, macros] of Object.entries(dict)) {
-      if (rawItem.includes(kw) && macros[0] > 0) {
-        totalCal += macros[0] * multiplier;
-        totalP += macros[1] * multiplier;
-        totalF += macros[2] * multiplier;
-        totalC += macros[3] * multiplier;
-        itemMatched = true;
-      }
-    }
-    if (itemMatched) matched++;
-  }
-  if (matched === 0) {
-    return { calories: 0, protein: 0, fat: 0, carbs: 0, incomplete: true };
-  }
-  return {
-    calories: Math.round(totalCal),
-    protein: Math.round(totalP),
-    fat: Math.round(totalF),
-    carbs: Math.round(totalC),
-    incomplete: matched < items.length
-  };
 }
 function attachModifyDiff(candidate, recentRecords) {
   if (!recentRecords || recentRecords.length === 0) {
@@ -931,7 +778,7 @@ function parseHealthInputRuleBased(rawText, options = {}) {
   const hrMatch = text.match(new RegExp(`(?:\u9759\u606F\u5FC3\u7387|\u5FC3\u7387)[\u662F ]*(${CN_NUM_PATTERN})`, "i"));
   if (hrMatch) {
     const val = parseChineseNumber(hrMatch[1]);
-    if (val !== null && val >= 30 && val <= 180) {
+    if (val !== null && val >= 30 && val <= 140) {
       pushCandidate({
         intent: "create",
         metricType: "resting_hr",
@@ -986,7 +833,7 @@ function parseHealthInputRuleBased(rawText, options = {}) {
       const value = {
         activityName: matchedKw,
         durationMinutes: mins,
-        intensity: metricType === "strength_training" ? "moderate" : "moderate"
+        intensity: "moderate"
       };
       pushCandidate({
         intent: "create",
@@ -1056,7 +903,7 @@ function parseHealthInputRuleBased(rawText, options = {}) {
         entryMode: "point",
         confidence: 0.93,
         needsConfirmation: true,
-        measurementSource: "\u53E3\u8FF0\u5165\u7761/\u8D77\u5E8A\u65F6\u95F4\uFF08\u672A\u542B\u624B\u8868\u5206\u671F\uFF0C\u6807\u8BB0\u4E3A\u5367\u5E8A\u65F6\u957F\uFF09"
+        measurementSource: "\u53E3\u8FF0\u5165\u7761/\u8D77\u5E8A\u65F6\u95F4\uFF08\u6807\u8BB0\u4E3A\u5367\u5E8A\u65F6\u957F\uFF09"
       });
     }
   } else if (/睡/.test(text) && !/没睡/.test(text)) {
@@ -1083,81 +930,9 @@ function parseHealthInputRuleBased(rawText, options = {}) {
       }
     }
   }
-  const bpMatch = text.match(
-    new RegExp(`\u8840\u538B[\u662F\u4E3A ]*(${CN_NUM_PATTERN})\\s*[/,\uFF0C\u3001\u548C\u4E0E ]\\s*(${CN_NUM_PATTERN})`)
-  );
-  if (bpMatch) {
-    const sys = parseChineseNumber(bpMatch[1]);
-    const dia = parseChineseNumber(bpMatch[2]);
-    if (sys !== null && dia !== null) {
-      const systolic = Math.round(Math.max(sys, dia));
-      const diastolic = Math.round(Math.min(sys, dia));
-      const bpVal = { systolic, diastolic };
-      pushCandidate({
-        intent: "create",
-        metricType: "blood_pressure",
-        category: "body",
-        label: "\u8840\u538B",
-        value: bpVal,
-        unit: "mmHg",
-        localDate: resolvedDate.localDate,
-        entryMode: "point",
-        confidence: 0.94,
-        needsConfirmation: true
-      });
-    }
-  }
-  const labPatterns = [
-    { regex: new RegExp(`\u5C3F\u9178[\u662F\u4E3A ]*(${CN_NUM_PATTERN})(?:\\s*(\u03BCmol/L|umol/L|\u5FAE\u6469\u5C14))?`, "i"), metricType: "lab_uric_acid", unit: "\u03BCmol/L", name: "\u5C3F\u9178" },
-    { regex: new RegExp(`\u7A7A\u8179\u8840\u7CD6[\u662F\u4E3A ]*(${CN_NUM_PATTERN})`), metricType: "lab_fasting_glucose", unit: "mmol/L", name: "\u7A7A\u8179\u8840\u7CD6" },
-    { regex: new RegExp(`(?:HbA1c|\u7CD6\u5316\u8840\u7EA2\u86CB\u767D)[\u662F\u4E3A ]*(${CN_NUM_PATTERN})`, "i"), metricType: "lab_hba1c", unit: "%", name: "HbA1c" },
-    { regex: new RegExp(`ALT[\u662F\u4E3A ]*(${CN_NUM_PATTERN})`, "i"), metricType: "lab_alt", unit: "U/L", name: "ALT" },
-    { regex: new RegExp(`AST[\u662F\u4E3A ]*(${CN_NUM_PATTERN})`, "i"), metricType: "lab_ast", unit: "U/L", name: "AST" },
-    { regex: new RegExp(`GGT[\u662F\u4E3A ]*(${CN_NUM_PATTERN})`, "i"), metricType: "lab_ggt", unit: "U/L", name: "GGT" },
-    { regex: new RegExp(`\u7518\u6CB9\u4E09\u916F[\u662F\u4E3A ]*(${CN_NUM_PATTERN})`), metricType: "lab_triglycerides", unit: "mmol/L", name: "\u7518\u6CB9\u4E09\u916F" },
-    { regex: new RegExp(`LDL[\u662F\u4E3A ]*(${CN_NUM_PATTERN})`, "i"), metricType: "lab_ldl", unit: "mmol/L", name: "LDL" },
-    { regex: new RegExp(`HDL[\u662F\u4E3A ]*(${CN_NUM_PATTERN})`, "i"), metricType: "lab_hdl", unit: "mmol/L", name: "HDL" },
-    { regex: new RegExp(`\u603B\u80C6\u56FA\u9187[\u662F\u4E3A ]*(${CN_NUM_PATTERN})`), metricType: "lab_total_cholesterol", unit: "mmol/L", name: "\u603B\u80C6\u56FA\u9187" },
-    { regex: new RegExp(`\u808C\u9150[\u662F\u4E3A ]*(${CN_NUM_PATTERN})`), metricType: "lab_creatinine", unit: "\u03BCmol/L", name: "\u808C\u9150" }
-  ];
-  for (const pat of labPatterns) {
-    const match = text.match(pat.regex);
-    if (match) {
-      const val = parseChineseNumber(match[1]);
-      if (val !== null) {
-        const meta = METRIC_META_MAP[pat.metricType];
-        let measurementSource = "\u81EA\u6D4B/\u8BED\u97F3\u5F55\u5165";
-        if (/体检|医院/.test(text)) measurementSource = "\u533B\u9662\u4F53\u68C0\u62A5\u544A";
-        else if (/家用|仪器|尿酸仪|试纸/.test(text)) measurementSource = "\u5BB6\u7528\u4FBF\u643A\u4EEA";
-        const labValue = {
-          indicatorName: pat.name,
-          numericValue: val,
-          unit: pat.unit,
-          referenceRange: meta.refText,
-          refMin: meta.refMin,
-          refMax: meta.refMax,
-          measurementSource,
-          status: evaluateLabStatus(pat.metricType, val, void 0, meta.refMin, meta.refMax)
-        };
-        pushCandidate({
-          intent: "create",
-          metricType: pat.metricType,
-          category: "lab",
-          label: pat.name,
-          value: labValue,
-          unit: pat.unit,
-          localDate: resolvedDate.localDate,
-          entryMode: "point",
-          confidence: 0.9,
-          needsConfirmation: true,
-          measurementSource
-        });
-      }
-    }
-  }
   const mealMarkers = [
     { type: "breakfast", metricType: "meal_breakfast", label: "\u65E9\u9910", regex: /(?:早饭|早餐|早上吃了?)/ },
-    { type: "lunch", metricType: "meal_lunch", label: "\u5348\u9910", regex: /(?:午饭|午餐|中午吃了?|中午)/ },
+    { type: "lunch", metricType: "meal_lunch", label: "\u5348\u9910", regex: /(?:午饭|午餐|中午吃了?)/ },
     { type: "dinner", metricType: "meal_dinner", label: "\u665A\u9910", regex: /(?:晚饭|晚餐|晚上吃了?)/ },
     { type: "snack", metricType: "meal_snack", label: "\u52A0\u9910", regex: /(?:加餐|夜宵|下午茶)/ }
   ];
@@ -1173,21 +948,14 @@ function parseHealthInputRuleBased(rawText, options = {}) {
     const cur = foundMarkers[i];
     const start = cur.index + cur.len;
     const end = i + 1 < foundMarkers.length ? foundMarkers[i + 1].index : text.length;
-    const slice = text.slice(start, end).replace(/^[，,、。\s吃了]+/, "").replace(/[，,、。\s]+$/, "").trim();
+    const slice = text.slice(start, end).replace(/^[，,、。\s]+/, "").replace(/^(?:吃了?)/, "").replace(/[，,、。\s]+$/, "").trim();
     if (!slice) continue;
     const items = slice.split(/[，,、和与及]+/).map((s) => s.trim()).filter((s) => s.length > 0 && !/^(今天|昨晚|昨天|走了|喝水|练)/.test(s));
     if (items.length === 0) continue;
-    const est = makeFoodEstimate(items);
     const mealValue = {
       mealType: cur.marker.type,
       items,
-      rawText: slice,
-      estimatedCalories: est.calories > 0 ? est.calories : void 0,
-      proteinG: est.protein > 0 ? est.protein : void 0,
-      fatG: est.fat > 0 ? est.fat : void 0,
-      carbsG: est.carbs > 0 ? est.carbs : void 0,
-      isEstimated: true,
-      portionIncomplete: est.incomplete
+      rawText: slice
     };
     pushCandidate({
       intent: "create",
@@ -1198,9 +966,8 @@ function parseHealthInputRuleBased(rawText, options = {}) {
       unit: "\u9910",
       localDate: resolvedDate.localDate,
       entryMode: "point",
-      confidence: est.incomplete ? 0.72 : 0.85,
-      needsConfirmation: true,
-      lowConfidenceReason: est.incomplete ? "\u90E8\u5206\u98DF\u7269\u4EFD\u91CF\u6216\u8425\u517B\u6570\u636E\u4E0D\u8DB3\uFF0C\u4EC5\u4FDD\u7559\u98DF\u7269\u540D\u79F0\uFF0C\u70ED\u91CF\u6807\u4E3A\u4F30\u7B97\u503C" : "\u996E\u98DF\u70ED\u91CF\u4E0E\u8425\u517B\u7D20\u5747\u4E3A\u53C2\u8003\u4F30\u7B97\u503C\uFF0C\u53EF\u6309\u5B9E\u9645\u8C03\u6574"
+      confidence: 0.9,
+      needsConfirmation: true
     });
   }
   if (candidates.length === 0) {
@@ -1210,7 +977,7 @@ function parseHealthInputRuleBased(rawText, options = {}) {
       engine: "rule",
       timezone: timeZone,
       candidates: [],
-      warnings: ["\u6682\u672A\u4ECE\u8FD9\u53E5\u8BDD\u4E2D\u8BC6\u522B\u5230\u660E\u786E\u7684\u5065\u5EB7\u6570\u503C\u6216\u4E8B\u4EF6\uFF0C\u4F60\u53EF\u4EE5\u8865\u5145\u5355\u4F4D\u6216\u624B\u52A8\u9009\u62E9\u6307\u6807\u3002"],
+      warnings: ["\u6682\u672A\u4ECE\u8FD9\u53E5\u8BDD\u4E2D\u8BC6\u522B\u5230\u660E\u786E\u7684\u5065\u5EB7\u6570\u503C\u6216\u4E8B\u4EF6\uFF0C\u4F60\u53EF\u4EE5\u8865\u5145\u5355\u4F4D\u6216\u6362\u79CD\u8BF4\u6CD5\uFF08\u5982\u201C\u4ECA\u5929\u4F53\u91CD70\u516C\u65A4\u201D\u201C\u8D70\u4E868000\u6B65\u201D\uFF09\u3002"],
       ambiguityPrompts: [],
       unauthorizedBlocked: false
     };
@@ -1225,85 +992,6 @@ function parseHealthInputRuleBased(rawText, options = {}) {
     ambiguityPrompts,
     unauthorizedBlocked: false
   };
-}
-
-// shared/parser/llmExtractor.ts
-function escapeRegExp(s) {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-function sanitizeTextForLlm(rawText, knownNames = []) {
-  let out = rawText.replace(/openid[:：\s]*[a-zA-Z0-9_-]+/gi, "[\u5DF2\u8131\u654F]").replace(/(林深|苏晴)/g, "\u7528\u6237").replace(/([\u4e00-\u9fa5]{2,10}(?:医院|体检中心|诊所))/g, "\u67D0\u533B\u7597\u673A\u6784").replace(/\b1[3-9]\d{9}\b/g, "[\u5DF2\u8131\u654F]");
-  for (const name of knownNames) {
-    const trimmed = name.trim();
-    if (trimmed.length >= 2) {
-      out = out.replace(new RegExp(escapeRegExp(trimmed), "g"), "\u7528\u6237");
-    }
-  }
-  return out.trim();
-}
-async function extractHealthInputHybrid(rawText, options, llmConfig) {
-  const ruleResult = parseHealthInputRuleBased(rawText, options);
-  if (ruleResult.unauthorizedBlocked) {
-    return ruleResult;
-  }
-  const allHighConfidence = ruleResult.candidates.length > 0 && ruleResult.candidates.every((c) => c.confidence >= 0.8 && validateParsedCandidate(c).valid);
-  if (allHighConfidence) {
-    return ruleResult;
-  }
-  if (!llmConfig.aiEnabled) {
-    return {
-      ...ruleResult,
-      engine: "rule",
-      aiFallbackReason: "AI \u589E\u5F3A\u89E3\u6790\u5DF2\u5173\u95ED\uFF0C\u5DF2\u4F7F\u7528\u672C\u5730\u89C4\u5219\u5F15\u64CE\u5B8C\u6210\u63D0\u53D6\u3002"
-    };
-  }
-  if (llmConfig.usedThisMonth >= llmConfig.monthlyQuota) {
-    return {
-      ...ruleResult,
-      engine: "rule_fallback",
-      aiQuotaExceeded: true,
-      aiFallbackReason: `\u672C\u6708 AI \u8C03\u7528\u989D\u5EA6\uFF08${llmConfig.monthlyQuota} \u6B21\uFF09\u5DF2\u7528\u5B8C\uFF0C\u5DF2\u81EA\u52A8\u56DE\u9000\u672C\u5730\u89C4\u5219\u89E3\u6790\u3002`
-    };
-  }
-  if (!llmConfig.provider) {
-    return llmConfig.unconfiguredReason ? {
-      ...ruleResult,
-      engine: "rule_fallback",
-      aiFallbackReason: llmConfig.unconfiguredReason
-    } : ruleResult;
-  }
-  try {
-    const sanitized = sanitizeTextForLlm(rawText, llmConfig.knownNames);
-    const llmResult = await llmConfig.provider(sanitized, ruleResult.timezone);
-    if (!llmResult || llmResult.candidates.length === 0) {
-      return {
-        ...ruleResult,
-        engine: "rule_fallback",
-        aiFallbackReason: "\u5927\u6A21\u578B\u672A\u8FD4\u56DE\u6709\u6548\u5B57\u6BB5\uFF0C\u5DF2\u4FDD\u7559\u672C\u5730\u89C4\u5219\u7ED3\u679C\u3002"
-      };
-    }
-    const validatedCandidates = llmResult.candidates.filter((c) => validateParsedCandidate(c).valid);
-    if (validatedCandidates.length === 0) {
-      return {
-        ...ruleResult,
-        engine: "rule_fallback",
-        aiFallbackReason: "\u5927\u6A21\u578B\u8FD4\u56DE\u7ED3\u679C\u672A\u901A\u8FC7\u8303\u56F4\u6821\u9A8C\uFF0C\u5DF2\u56DE\u9000\u672C\u5730\u89C4\u5219\u89E3\u6790\u3002"
-      };
-    }
-    return {
-      ...llmResult,
-      rawText,
-      engine: "llm",
-      candidates: validatedCandidates,
-      unauthorizedBlocked: false
-    };
-  } catch {
-    return {
-      ...ruleResult,
-      engine: "rule_fallback",
-      aiFallbackReason: "AI \u670D\u52A1\u6682\u65F6\u4E0D\u53EF\u7528\uFF0C\u5DF2\u81EA\u52A8\u5207\u6362\u4E3A\u672C\u5730\u89C4\u5219\u89E3\u6790\u7ED3\u679C\u3002"
-    };
-  }
 }
 
 // cloudfunctions/common/src/cloudHelpers.ts
@@ -1331,128 +1019,9 @@ async function resolveUserDoc(db, openId) {
   }
   return null;
 }
-async function checkAiQuotaStatus(db, openId, userDoc, now = /* @__PURE__ */ new Date()) {
-  const userDocId = derivePublicUserId(openId);
-  const monthKey = now.toISOString().slice(0, 7);
-  const minuteKey = now.toISOString().slice(0, 16);
-  const usageDocId = `${userDocId}_${monthKey}`;
-  const monthlyQuota = Number(userDoc?.aiMonthlyQuota ?? process.env.AI_MONTHLY_QUOTA_PER_USER ?? 120);
-  const rateLimitPerMinute = Number(process.env.AI_RATE_LIMIT_PER_MINUTE ?? 10);
-  const usageDoc = await safeDocGet(db.collection("ai_usage"), usageDocId);
-  const usedThisMonth = typeof usageDoc?.count === "number" ? usageDoc.count : 0;
-  const minuteCount = usageDoc?.minuteKey === minuteKey && typeof usageDoc?.minuteCount === "number" ? usageDoc.minuteCount : 0;
-  if (!userDoc?.aiEnabled) {
-    return {
-      allowed: false,
-      monthKey,
-      usageDocId,
-      usedThisMonth,
-      monthlyQuota,
-      minuteKey,
-      minuteCount,
-      rateLimitPerMinute,
-      code: "AI_DISABLED",
-      reason: "AI \u8F85\u52A9\u8BC6\u522B\u672A\u5F00\u542F\uFF0C\u8BF7\u5728\u300C\u6211\u7684\u300D\u4E2D\u660E\u786E\u6388\u6743\u540E\u518D\u542F\u7528\u3002"
-    };
-  }
-  if (usedThisMonth >= monthlyQuota) {
-    return {
-      allowed: false,
-      monthKey,
-      usageDocId,
-      usedThisMonth,
-      monthlyQuota,
-      minuteKey,
-      minuteCount,
-      rateLimitPerMinute,
-      code: "AI_QUOTA_EXCEEDED",
-      reason: `\u672C\u6708 AI \u8C03\u7528\u989D\u5EA6\uFF08${monthlyQuota} \u6B21\uFF09\u5DF2\u7528\u5B8C\u3002`
-    };
-  }
-  if (minuteCount >= rateLimitPerMinute) {
-    return {
-      allowed: false,
-      monthKey,
-      usageDocId,
-      usedThisMonth,
-      monthlyQuota,
-      minuteKey,
-      minuteCount,
-      rateLimitPerMinute,
-      code: "AI_RATE_LIMITED",
-      reason: "AI \u8C03\u7528\u8FC7\u4E8E\u9891\u7E41\uFF0C\u8BF7 1 \u5206\u949F\u540E\u518D\u8BD5\u3002"
-    };
-  }
-  return {
-    allowed: true,
-    monthKey,
-    usageDocId,
-    usedThisMonth,
-    monthlyQuota,
-    minuteKey,
-    minuteCount,
-    rateLimitPerMinute
-  };
-}
-async function recordAiUsage(db, openId, status) {
-  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
-  await db.runTransaction(async (tx) => {
-    const existing = await safeDocGet(tx.collection("ai_usage"), status.usageDocId);
-    const nextCount = (typeof existing?.count === "number" ? existing.count : 0) + 1;
-    const nextMinuteCount = existing?.minuteKey === status.minuteKey && typeof existing?.minuteCount === "number" ? existing.minuteCount + 1 : 1;
-    await tx.collection("ai_usage").doc(status.usageDocId).set({
-      data: {
-        ownerId: openId,
-        monthKey: status.monthKey,
-        count: nextCount,
-        minuteKey: status.minuteKey,
-        minuteCount: nextMinuteCount,
-        updatedAt: nowIso
-      }
-    });
-  });
-}
 
 // cloudfunctions/parseHealthInput/src/index.ts
 import_wx_server_sdk.default.init({ env: import_wx_server_sdk.default.DYNAMIC_CURRENT_ENV });
-function parseLlmJsonResponse(rawContent, fallbackLocalDate, timeZone, rawText) {
-  const cleaned = rawContent.replace(/^```json\s*/i, "").replace(/```\s*$/i, "").trim();
-  const parsed = JSON.parse(cleaned);
-  if (!parsed || !Array.isArray(parsed.candidates)) return null;
-  const candidates = [];
-  for (const item of parsed.candidates) {
-    const meta = METRIC_META_MAP[item.metricType];
-    if (!meta) continue;
-    const unit = typeof item.unit === "string" ? item.unit : meta.defaultUnit;
-    const displayValue = typeof item.displayValue === "string" && item.displayValue.trim() ? item.displayValue.trim() : typeof item.value === "number" || typeof item.value === "string" ? `${item.value}${unit ? ` ${unit}` : ""}` : JSON.stringify(item.value);
-    candidates.push({
-      candidateId: generateId("llmc"),
-      intent: parsed.intent === "modify_last" ? "modify_last" : "create",
-      metricType: item.metricType,
-      category: meta.category,
-      label: meta.label,
-      value: item.value,
-      unit,
-      displayValue,
-      localDate: typeof item.localDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(item.localDate) ? item.localDate : fallbackLocalDate,
-      entryMode: item.entryMode ?? "point",
-      confidence: typeof item.confidence === "number" ? item.confidence : 0.78,
-      needsConfirmation: true,
-      source: "text_llm",
-      measurementSource: item.measurementSource
-    });
-  }
-  return {
-    rawText,
-    intent: parsed.intent ?? (candidates.length > 0 ? "create" : "unknown"),
-    engine: "llm",
-    timezone: timeZone,
-    candidates,
-    warnings: [],
-    ambiguityPrompts: [],
-    unauthorizedBlocked: false
-  };
-}
 async function main(event) {
   const { OPENID } = import_wx_server_sdk.default.getWXContext();
   if (!OPENID) return { ok: false, error: "\u672A\u767B\u5F55" };
@@ -1461,79 +1030,13 @@ async function main(event) {
   const userResolved = await resolveUserDoc(db, OPENID);
   const userDoc = userResolved?.doc ?? null;
   const timeZone = event.timeZone ?? (typeof userDoc?.timezone === "string" ? userDoc.timezone : DEFAULT_TIMEZONE);
-  const knownNames = [];
-  if (typeof userDoc?.nickname === "string" && userDoc.nickname.trim()) {
-    knownNames.push(userDoc.nickname.trim());
-  }
-  const famRes = await db.collection("families").where({ memberIds: OPENID }).limit(1).get();
-  const partnerOpenId = famRes.data[0]?.memberIds?.find((id) => id !== OPENID);
-  if (partnerOpenId) {
-    const partnerResolved = await resolveUserDoc(db, partnerOpenId);
-    if (typeof partnerResolved?.doc?.nickname === "string" && partnerResolved.doc.nickname.trim()) {
-      knownNames.push(partnerResolved.doc.nickname.trim());
-    }
-  }
   const recentRes = await db.collection("health_records").where({ ownerId: OPENID, deleted: false }).orderBy("occurredAt", "desc").limit(20).get();
   const recentRecords = recentRes.data ?? [];
-  const quota = await checkAiQuotaStatus(db, OPENID, userDoc);
-  const llmProviderName = (process.env.LLM_PROVIDER || "").trim().toLowerCase();
-  const llmBaseUrl = (process.env.LLM_API_BASE_URL || "").trim();
-  const llmApiKey = (process.env.LLM_API_KEY || "").trim();
-  const llmModel = (process.env.LLM_MODEL || "").trim();
-  const isLlmConfigured = (llmProviderName === "openai_compatible" || llmProviderName === "hunyuan") && Boolean(llmBaseUrl) && Boolean(llmApiKey) && Boolean(llmModel);
-  const fallbackLocalDate = formatLocalDate(/* @__PURE__ */ new Date(), timeZone);
-  const result = await extractHealthInputHybrid(
-    event.text,
-    {
-      timeZone,
-      source: event.source ?? "text_rule",
-      recentRecords
-    },
-    {
-      // P0-7: Default false when user has not explicitly consented
-      aiEnabled: Boolean(userDoc?.aiEnabled === true),
-      monthlyQuota: quota.monthlyQuota,
-      usedThisMonth: quota.usedThisMonth,
-      knownNames,
-      unconfiguredReason: quota.code === "AI_RATE_LIMITED" ? quota.reason : !isLlmConfigured ? "\u4E91\u7AEF\u5927\u6A21\u578B\u670D\u52A1\u5C1A\u672A\u914D\u7F6E\uFF0C\u5DF2\u4F7F\u7528\u672C\u5730\u89C4\u5219\u5F15\u64CE\u5B8C\u6210\u89E3\u6790\u3002" : void 0,
-      provider: isLlmConfigured && quota.allowed ? async (sanitizedText, tz) => {
-        const controller = new AbortController();
-        const timeoutMs = Number(process.env.LLM_TIMEOUT_MS || 8e3);
-        const timer = setTimeout(() => controller.abort(), timeoutMs);
-        try {
-          const endpoint = `${llmBaseUrl.replace(/\/$/, "")}/chat/completions`;
-          const resp = await fetch(endpoint, {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              Authorization: `Bearer ${llmApiKey}`
-            },
-            body: JSON.stringify({
-              model: llmModel,
-              temperature: 0,
-              response_format: { type: "json_object" },
-              messages: [
-                {
-                  role: "system",
-                  content: `\u4F60\u662F\u5BB6\u5EAD\u5065\u5EB7\u8BB0\u5F55\u7ED3\u6784\u5316\u63D0\u53D6\u5668\u3002\u4ECA\u5929\u65E5\u671F\u662F ${fallbackLocalDate}\uFF08\u65F6\u533A ${tz}\uFF09\u3002\u8BF7\u4EC5\u8FD4\u56DE\u5408\u6CD5 JSON\uFF1A{"intent":"create"|"modify_last"|"unknown","candidates":[{"metricType":"...","value":...,"unit":"...","localDate":"YYYY-MM-DD","entryMode":"point"|"incremental"|"cumulative"|"flag","confidence":0.85}]}\u3002\u4E0D\u8981\u7F16\u9020\u672A\u63D0\u53CA\u7684\u6570\u503C\uFF0C\u4E0D\u8981\u8F93\u51FA\u8BCA\u65AD\u5EFA\u8BAE\u3002`
-                },
-                { role: "user", content: sanitizedText }
-              ]
-            }),
-            signal: controller.signal
-          });
-          if (!resp.ok) return null;
-          await recordAiUsage(db, OPENID, quota);
-          const body = await resp.json();
-          const content = body?.choices?.[0]?.message?.content;
-          if (!content) return null;
-          return parseLlmJsonResponse(content, fallbackLocalDate, tz, event.text);
-        } finally {
-          clearTimeout(timer);
-        }
-      } : void 0
-    }
-  );
+  const result = parseHealthInputRuleBased(event.text, {
+    timeZone,
+    source: event.source ?? "text_rule",
+    recentRecords
+  });
   return { ok: true, result };
 }
 // Annotate the CommonJS export names for ESM import in node:

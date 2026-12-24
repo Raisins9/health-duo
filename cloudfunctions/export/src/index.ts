@@ -63,9 +63,7 @@ export async function main(event: { action: 'exportJson' | 'exportCsv' | 'delete
     // 2. Delete all user-owned collections completely (including invites, encouragements, audit logs, and user profile)
     await db.collection('health_records').where({ ownerId: OPENID }).remove();
     await db.collection('reminders').where({ ownerId: OPENID }).remove();
-    await db.collection('import_fingerprints').where({ ownerId: OPENID }).remove();
     await db.collection('stats_cache').where({ ownerId: OPENID }).remove();
-    await db.collection('ai_usage').where({ ownerId: OPENID }).remove();
     await db.collection('audit_logs').where({ ownerId: OPENID }).remove();
     await db.collection('family_invites').where({ creatorId: OPENID }).remove();
     await db.collection('encouragements').where({ fromUserId: OPENID }).remove();

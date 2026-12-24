@@ -1,4 +1,3 @@
-import crypto from 'node:crypto';
 import type cloud from 'wx-server-sdk';
 import { derivePublicUserId } from '@shared/utils/idempotency';
 import { DEFAULT_TIMEZONE } from '@shared/utils/time';
@@ -17,7 +16,6 @@ export const SHARE_PERMISSION_KEYS: readonly SharePermissionKey[] = [
   'sleep',
   'weight',
   'diet',
-  'labs',
 ] as const;
 
 export const ZERO_SHARE_PERMISSIONS: SharePermissions = {
@@ -27,7 +25,6 @@ export const ZERO_SHARE_PERMISSIONS: SharePermissions = {
   sleep: false,
   weight: false,
   diet: false,
-  labs: false,
 };
 
 export const DEFAULT_USER_GOALS: UserGoals = {
@@ -40,7 +37,6 @@ export const DEFAULT_USER_GOALS: UserGoals = {
   weeklyWorkouts: 3,
   weeklyCardioMinutes: 120,
   dailySleepMinutes: 450,
-  reviewReminderDays: 90,
 };
 
 const GOAL_BOUNDS: Record<keyof UserGoals, [number, number]> = {
@@ -53,7 +49,6 @@ const GOAL_BOUNDS: Record<keyof UserGoals, [number, number]> = {
   weeklyWorkouts: [1, 21],
   weeklyCardioMinutes: [10, 2000],
   dailySleepMinutes: [180, 900],
-  reviewReminderDays: [7, 730],
 };
 
 export function isValidTimeZone(tz: string): boolean {
@@ -77,7 +72,6 @@ export function sanitizeSharePermissions(
     sleep: Boolean(current.sleep),
     weight: Boolean(current.weight),
     diet: Boolean(current.diet),
-    labs: Boolean(current.labs),
   };
   for (const key of SHARE_PERMISSION_KEYS) {
     if (Object.prototype.hasOwnProperty.call(patch, key) && typeof patch[key] === 'boolean') {
@@ -122,9 +116,6 @@ export function toPublicUserProfile(doc: Record<string, any>): UserProfile {
     heightCm: typeof doc.heightCm === 'number' ? doc.heightCm : 175,
     timezone: typeof doc.timezone === 'string' && isValidTimeZone(doc.timezone) ? doc.timezone : DEFAULT_TIMEZONE,
     workScheduleNote: typeof doc.workScheduleNote === 'string' ? doc.workScheduleNote : undefined,
-    aiEnabled: Boolean(doc.aiEnabled),
-    aiMonthlyQuota: typeof doc.aiMonthlyQuota === 'number' ? doc.aiMonthlyQuota : 120,
-    aiUsedThisMonth: typeof doc.aiUsedThisMonth === 'number' ? doc.aiUsedThisMonth : 0,
     sharePermissions: sanitizeSharePermissions(doc.sharePermissions ?? {}, ZERO_SHARE_PERMISSIONS),
     goals: { ...DEFAULT_USER_GOALS, ...(doc.goals ?? {}) },
     dataVersion: typeof doc.dataVersion === 'number' ? doc.dataVersion : 1,
@@ -201,7 +192,7 @@ export async function fetchAllUserRecords(
     all.push(...batch);
     if (batch.length < pageSize) break;
     skip += batch.length;
-    if (skip >= 50000) break; // safety cap
+    if (skip >= 50000) break;
   }
   return all;
 }
@@ -240,158 +231,4 @@ export async function checkContentSecurity(
   } catch {
     return { safe: false, error: '内容安全校验服务暂不可用，请稍后重试' };
   }
-}
-
-export interface AiQuotaStatus {
-  allowed: boolean;
-  monthKey: string;
-  usageDocId: string;
-  usedThisMonth: number;
-  monthlyQuota: number;
-  minuteKey: string;
-  minuteCount: number;
-  rateLimitPerMinute: number;
-  reason?: string;
-  code?: 'AI_DISABLED' | 'AI_QUOTA_EXCEEDED' | 'AI_RATE_LIMITED';
-}
-
-export async function checkAiQuotaStatus(
-  db: ReturnType<typeof cloud.database>,
-  openId: string,
-  userDoc: Record<string, any> | null,
-  now: Date = new Date(),
-): Promise<AiQuotaStatus> {
-  const userDocId = derivePublicUserId(openId);
-  const monthKey = now.toISOString().slice(0, 7);
-  const minuteKey = now.toISOString().slice(0, 16);
-  const usageDocId = `${userDocId}_${monthKey}`;
-  const monthlyQuota = Number(userDoc?.aiMonthlyQuota ?? process.env.AI_MONTHLY_QUOTA_PER_USER ?? 120);
-  const rateLimitPerMinute = Number(process.env.AI_RATE_LIMIT_PER_MINUTE ?? 10);
-
-  const usageDoc = await safeDocGet(db.collection('ai_usage'), usageDocId);
-  const usedThisMonth = typeof usageDoc?.count === 'number' ? usageDoc.count : 0;
-  const minuteCount = usageDoc?.minuteKey === minuteKey && typeof usageDoc?.minuteCount === 'number' ? usageDoc.minuteCount : 0;
-
-  if (!userDoc?.aiEnabled) {
-    return {
-      allowed: false,
-      monthKey,
-      usageDocId,
-      usedThisMonth,
-      monthlyQuota,
-      minuteKey,
-      minuteCount,
-      rateLimitPerMinute,
-      code: 'AI_DISABLED',
-      reason: 'AI 辅助识别未开启，请在「我的」中明确授权后再启用。',
-    };
-  }
-  if (usedThisMonth >= monthlyQuota) {
-    return {
-      allowed: false,
-      monthKey,
-      usageDocId,
-      usedThisMonth,
-      monthlyQuota,
-      minuteKey,
-      minuteCount,
-      rateLimitPerMinute,
-      code: 'AI_QUOTA_EXCEEDED',
-      reason: `本月 AI 调用额度（${monthlyQuota} 次）已用完。`,
-    };
-  }
-  if (minuteCount >= rateLimitPerMinute) {
-    return {
-      allowed: false,
-      monthKey,
-      usageDocId,
-      usedThisMonth,
-      monthlyQuota,
-      minuteKey,
-      minuteCount,
-      rateLimitPerMinute,
-      code: 'AI_RATE_LIMITED',
-      reason: 'AI 调用过于频繁，请 1 分钟后再试。',
-    };
-  }
-
-  return {
-    allowed: true,
-    monthKey,
-    usageDocId,
-    usedThisMonth,
-    monthlyQuota,
-    minuteKey,
-    minuteCount,
-    rateLimitPerMinute,
-  };
-}
-
-export async function recordAiUsage(
-  db: ReturnType<typeof cloud.database>,
-  openId: string,
-  status: AiQuotaStatus,
-): Promise<void> {
-  const nowIso = new Date().toISOString();
-  await db.runTransaction(async (tx) => {
-    const existing = await safeDocGet(tx.collection('ai_usage'), status.usageDocId);
-    const nextCount = (typeof existing?.count === 'number' ? existing.count : 0) + 1;
-    const nextMinuteCount =
-      existing?.minuteKey === status.minuteKey && typeof existing?.minuteCount === 'number'
-        ? existing.minuteCount + 1
-        : 1;
-    await tx.collection('ai_usage').doc(status.usageDocId).set({
-      data: {
-        ownerId: openId,
-        monthKey: status.monthKey,
-        count: nextCount,
-        minuteKey: status.minuteKey,
-        minuteCount: nextMinuteCount,
-        updatedAt: nowIso,
-      },
-    });
-  });
-}
-
-export function signTencentCloudTC3(params: {
-  secretId: string;
-  secretKey: string;
-  service: string;
-  host: string;
-  action: string;
-  version: string;
-  region: string;
-  payload: string;
-  timestampSec: number;
-}): Record<string, string> {
-  const { secretId, secretKey, service, host, action, version, region, payload, timestampSec } = params;
-  const date = new Date(timestampSec * 1000).toISOString().slice(0, 10);
-  const contentType = 'application/json; charset=utf-8';
-  const hashedPayload = crypto.createHash('sha256').update(payload).digest('hex');
-  const canonicalHeaders = `content-type:${contentType}\nhost:${host}\nx-tc-action:${action.toLowerCase()}\n`;
-  const signedHeaders = 'content-type;host;x-tc-action';
-  const canonicalRequest = ['POST', '/', '', canonicalHeaders, signedHeaders, hashedPayload].join('\n');
-  const credentialScope = `${date}/${service}/tc3_request`;
-  const hashedCanonicalRequest = crypto.createHash('sha256').update(canonicalRequest).digest('hex');
-  const stringToSign = ['TC3-HMAC-SHA256', String(timestampSec), credentialScope, hashedCanonicalRequest].join('\n');
-
-  const hmac = (key: Buffer | string, data: string) =>
-    crypto.createHmac('sha256', key).update(data).digest();
-  const secretDate = hmac(`TC3${secretKey}`, date);
-  const secretService = hmac(secretDate, service);
-  const secretSigning = hmac(secretService, 'tc3_request');
-  const signature = crypto.createHmac('sha256', secretSigning).update(stringToSign).digest('hex');
-
-  const authorization =
-    `TC3-HMAC-SHA256 Credential=${secretId}/${credentialScope}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
-
-  return {
-    Authorization: authorization,
-    'Content-Type': contentType,
-    Host: host,
-    'X-TC-Action': action,
-    'X-TC-Version': version,
-    'X-TC-Region': region,
-    'X-TC-Timestamp': String(timestampSec),
-  };
 }

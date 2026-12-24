@@ -65,8 +65,7 @@ var SHARE_PERMISSION_KEYS = [
   "exercise",
   "sleep",
   "weight",
-  "diet",
-  "labs"
+  "diet"
 ];
 var ZERO_SHARE_PERMISSIONS = {
   goals: false,
@@ -74,8 +73,7 @@ var ZERO_SHARE_PERMISSIONS = {
   exercise: false,
   sleep: false,
   weight: false,
-  diet: false,
-  labs: false
+  diet: false
 };
 var DEFAULT_USER_GOALS = {
   targetWeightKg: 75,
@@ -86,8 +84,7 @@ var DEFAULT_USER_GOALS = {
   dailyWaterMl: 2e3,
   weeklyWorkouts: 3,
   weeklyCardioMinutes: 120,
-  dailySleepMinutes: 450,
-  reviewReminderDays: 90
+  dailySleepMinutes: 450
 };
 var GOAL_BOUNDS = {
   targetWeightKg: [25, 250],
@@ -98,8 +95,7 @@ var GOAL_BOUNDS = {
   dailyWaterMl: [200, 1e4],
   weeklyWorkouts: [1, 21],
   weeklyCardioMinutes: [10, 2e3],
-  dailySleepMinutes: [180, 900],
-  reviewReminderDays: [7, 730]
+  dailySleepMinutes: [180, 900]
 };
 function isValidTimeZone(tz) {
   if (typeof tz !== "string" || !tz.trim() || tz.length > 64) return false;
@@ -117,8 +113,7 @@ function sanitizeSharePermissions(patch, current = ZERO_SHARE_PERMISSIONS) {
     exercise: Boolean(current.exercise),
     sleep: Boolean(current.sleep),
     weight: Boolean(current.weight),
-    diet: Boolean(current.diet),
-    labs: Boolean(current.labs)
+    diet: Boolean(current.diet)
   };
   for (const key of SHARE_PERMISSION_KEYS) {
     if (Object.prototype.hasOwnProperty.call(patch, key) && typeof patch[key] === "boolean") {
@@ -155,9 +150,6 @@ function toPublicUserProfile(doc) {
     heightCm: typeof doc.heightCm === "number" ? doc.heightCm : 175,
     timezone: typeof doc.timezone === "string" && isValidTimeZone(doc.timezone) ? doc.timezone : DEFAULT_TIMEZONE,
     workScheduleNote: typeof doc.workScheduleNote === "string" ? doc.workScheduleNote : void 0,
-    aiEnabled: Boolean(doc.aiEnabled),
-    aiMonthlyQuota: typeof doc.aiMonthlyQuota === "number" ? doc.aiMonthlyQuota : 120,
-    aiUsedThisMonth: typeof doc.aiUsedThisMonth === "number" ? doc.aiUsedThisMonth : 0,
     sharePermissions: sanitizeSharePermissions(doc.sharePermissions ?? {}, ZERO_SHARE_PERMISSIONS),
     goals: { ...DEFAULT_USER_GOALS, ...doc.goals ?? {} },
     dataVersion: typeof doc.dataVersion === "number" ? doc.dataVersion : 1,
@@ -228,9 +220,6 @@ async function main(event) {
   const db = import_wx_server_sdk.default.database();
   const usersCol = db.collection("users");
   const publicUserId = derivePublicUserId(OPENID);
-  const monthKey = (/* @__PURE__ */ new Date()).toISOString().slice(0, 7);
-  const usageDoc = await safeDocGet(db.collection("ai_usage"), `${publicUserId}_${monthKey}`);
-  const usedThisMonth = typeof usageDoc?.count === "number" ? usageDoc.count : 0;
   const existing = await resolveUserDoc(db, OPENID);
   if (!existing) {
     const now = (/* @__PURE__ */ new Date()).toISOString();
@@ -244,10 +233,6 @@ async function main(event) {
       roleLabel: "\u5BB6\u5EAD\u6210\u5458",
       heightCm: 175,
       timezone: DEFAULT_TIMEZONE,
-      // P0-7: Default aiEnabled to false; requires explicit user consent before sending data to third-party AI
-      aiEnabled: false,
-      aiMonthlyQuota: Number(process.env.AI_MONTHLY_QUOTA_PER_USER || 120),
-      aiUsedThisMonth: usedThisMonth,
       sharePermissions: { ...ZERO_SHARE_PERMISSIONS },
       goals: { ...DEFAULT_USER_GOALS },
       dataVersion: 1,
@@ -283,10 +268,6 @@ async function main(event) {
       }
       allowed.timezone = event.patch.timezone;
     }
-    if (typeof event.patch.aiEnabled === "boolean") {
-      allowed.aiEnabled = event.patch.aiEnabled;
-      allowed.aiConsentUpdatedAt = (/* @__PURE__ */ new Date()).toISOString();
-    }
     if (event.patch.goals) {
       const { goals, error } = sanitizeUserGoals(event.patch.goals, doc.goals);
       if (error) {
@@ -301,12 +282,12 @@ async function main(event) {
     await usersCol.doc(docId).update({ data: allowed });
     return {
       ok: true,
-      user: toPublicUserProfile({ ...doc, ...allowed, aiUsedThisMonth: usedThisMonth })
+      user: toPublicUserProfile({ ...doc, ...allowed })
     };
   }
   return {
     ok: true,
-    user: toPublicUserProfile({ ...doc, aiUsedThisMonth: usedThisMonth })
+    user: toPublicUserProfile(doc)
   };
 }
 // Annotate the CommonJS export names for ESM import in node:

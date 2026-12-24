@@ -1,10 +1,9 @@
 import type {
+  AchievementSummary,
   DailySummary,
   EncouragementMessage,
   FamilySpace,
   HealthRecord,
-  ImageScreenshotType,
-  ImageValidationResult,
   MetricType,
   ParseHealthResult,
   ParsedFieldCandidate,
@@ -37,13 +36,6 @@ export interface CommitResult {
   errors: string[];
 }
 
-export interface ImageRecognizeResult {
-  ok: boolean;
-  validation?: ImageValidationResult;
-  error?: string;
-  code?: string;
-}
-
 export interface ApiBackendAdapter {
   ensureAuth(): Promise<UserProfile>;
   updateProfile(patch: Partial<UserProfile>): Promise<UserProfile>;
@@ -55,20 +47,15 @@ export interface ApiBackendAdapter {
   commitCandidates(
     candidates: ParsedFieldCandidate[],
     rawUtterance?: string,
-    imageFingerprint?: string,
     clientNonce?: string,
   ): Promise<CommitResult>;
-  recognizeImage(
-    fileID: string,
-    imageType: ImageScreenshotType,
-    localDate: string,
-  ): Promise<ImageRecognizeResult>;
   getTrend(metricType: MetricType, startDate: string, endDate: string): Promise<TrendSeriesResult>;
   getWorkModeComparison(startDate: string, endDate: string): Promise<WorkModeComparisonResult>;
   getWeeklyReport(endLocalDate?: string): Promise<WeeklyReport>;
   getFamily(): Promise<FamilySpace | null>;
   getPartnerSnapshot(): Promise<PartnerSnapshot | null>;
   getEncouragements(): Promise<EncouragementMessage[]>;
+  getAchievements(): Promise<AchievementSummary>;
   createInvite(): Promise<{ code: string; expiresAt: string }>;
   acceptInvite(code: string): Promise<{ familyId: string; family: FamilySpace | null }>;
   unbindFamily(): Promise<void>;
@@ -82,9 +69,6 @@ export interface ApiBackendAdapter {
 let devMockAdapter: ApiBackendAdapter | null = null;
 let cachedUser: UserProfile | null = null;
 
-/**
- * 仅在 ENABLE_DEV_MOCK === true 的本地开发环境下允许注册外部 Mock 适配器。
- */
 export function registerDevMockAdapter(adapter: ApiBackendAdapter | null): void {
   devMockAdapter = adapter;
 }
@@ -154,10 +138,6 @@ export const apiClient = {
     return this.updateProfile({ goals: patch as UserGoals });
   },
 
-  async setAiEnabled(enabled: boolean): Promise<UserProfile> {
-    return this.updateProfile({ aiEnabled: enabled });
-  },
-
   async getDailySummary(localDate?: string): Promise<{ summary: DailySummary; localDate: string }> {
     const mock = getActiveMockAdapter();
     if (mock) return mock.getDailySummary(localDate);
@@ -211,39 +191,16 @@ export const apiClient = {
   async commitCandidates(
     candidates: ParsedFieldCandidate[],
     rawUtterance?: string,
-    imageFingerprint?: string,
     clientNonce?: string,
   ): Promise<CommitResult> {
     const mock = getActiveMockAdapter();
-    if (mock) return mock.commitCandidates(candidates, rawUtterance, imageFingerprint, clientNonce);
+    if (mock) return mock.commitCandidates(candidates, rawUtterance, clientNonce);
     return callCloud<CommitResult & { error?: string }>('healthRecord', {
       action: 'commit',
       candidates,
       rawUtterance,
-      imageFingerprint,
       clientNonce,
     });
-  },
-
-  async recognizeImage(
-    fileID: string,
-    imageType: ImageScreenshotType,
-    localDate: string,
-  ): Promise<ImageRecognizeResult> {
-    const mock = getActiveMockAdapter();
-    if (mock) return mock.recognizeImage(fileID, imageType, localDate);
-    if (!isCloudConfigured()) {
-      return {
-        ok: false,
-        code: 'CLOUD_NOT_CONFIGURED',
-        error: '未配置云开发环境 ID，无法使用截图识别',
-      };
-    }
-    const res = await wx.cloud.callFunction({
-      name: 'recognizeImage',
-      data: { fileID, imageType, localDate },
-    });
-    return (res.result as unknown as ImageRecognizeResult) ?? { ok: false, error: '截图识别未返回有效结果' };
   },
 
   async getTrend(metricType: MetricType, startDate: string, endDate: string): Promise<TrendSeriesResult> {
@@ -302,6 +259,15 @@ export const apiClient = {
       action: 'getEncouragements',
     });
     return res.encouragements ?? [];
+  },
+
+  async getAchievements(): Promise<AchievementSummary> {
+    const mock = getActiveMockAdapter();
+    if (mock) return mock.getAchievements();
+    const res = await callCloud<{ ok: boolean; achievements: AchievementSummary; error?: string }>('family', {
+      action: 'getAchievements',
+    });
+    return res.achievements;
   },
 
   async createInvite(): Promise<{ code: string; expiresAt: string }> {

@@ -4,7 +4,6 @@
     "activity-rings": "../../components/activity-rings/index",
     "trend-chart": "../../components/trend-chart/index",
     "voice-recorder-sheet": "../../components/voice-recorder-sheet/index",
-    "image-import-sheet": "../../components/image-import-sheet/index",
     "privacy-popup": "../../components/privacy-popup/index"
   }
 }
