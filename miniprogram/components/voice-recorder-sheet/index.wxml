@@ -37,6 +37,7 @@
       wx:if="{{parseResult}}"
       result="{{parseResult}}"
       bind:saved="onConfirmed"
+      bind:cleared="onClearedResult"
     />
   </view>
 </view>

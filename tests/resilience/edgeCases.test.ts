@@ -9,6 +9,7 @@ import {
   createSpeechProvider,
 } from '../../miniprogram/services/speechProvider';
 import { CLOUD_ENV_ID, ENABLE_DEV_MOCK, apiClient } from '../../miniprogram/services/apiClient';
+import { appStore } from '../../miniprogram/stores/appStore';
 import { derivePublicUserId } from '@shared/utils/idempotency';
 
 describe('Resilience: WechatSI + text fallback, offline queue, production apiClient defaults, export/import/delete', () => {
@@ -28,8 +29,9 @@ describe('Resilience: WechatSI + text fallback, offline queue, production apiCli
     expect(textOnly.isAvailable()).toBe(false);
   });
 
-  it('uses WechatSI plugin automatically when requirePlugin("WechatSI") is available and guides keyboard voice on permission denial', () => {
+  it('uses WechatSI plugin automatically when requirePlugin("WechatSI") is available and handles wx.authorize denial & start errors cleanly', () => {
     const originalRequirePlugin = (globalThis as Record<string, unknown>).requirePlugin;
+    const originalWx = (globalThis as Record<string, unknown>).wx;
     const mockManager: Record<string, any> = {
       start: vi.fn(),
       stop: vi.fn(),
@@ -38,21 +40,62 @@ describe('Resilience: WechatSI + text fallback, offline queue, production apiCli
       name === 'WechatSI' ? { getRecordRecognitionManager: () => mockManager } : null;
 
     try {
+      // Case 1: wx.authorize denies scope.record -> guides keyboard voice & does not launch manager
+      (globalThis as Record<string, unknown>).wx = {
+        authorize: ({ fail }: { fail?: () => void }) => fail?.(),
+      };
+      const siDenied = new WechatSISpeechProvider();
+      expect(siDenied.isAvailable()).toBe(true);
+      const onDeniedErr = vi.fn();
+      siDenied.start({ onError: onDeniedErr });
+      expect(mockManager.start).not.toHaveBeenCalled();
+      expect(onDeniedErr).toHaveBeenCalledWith(expect.stringContaining('手机键盘自带语音'), true);
+
+      // Case 2: wx.authorize succeeds -> launches manager and handles runtime onError
+      (globalThis as Record<string, unknown>).wx = {
+        authorize: ({ success }: { success?: () => void }) => success?.(),
+      };
       const si = new WechatSISpeechProvider();
-      expect(si.isAvailable()).toBe(true);
       const onError = vi.fn();
       si.start({ onError });
       expect(mockManager.start).toHaveBeenCalledWith({ lang: 'zh_CN', duration: 60000 });
-      // Simulate permission denied error from plugin
       mockManager.onError({ retcode: -30001, msg: 'auth denied' });
       expect(onError).toHaveBeenCalledWith(expect.stringContaining('手机键盘自带语音'), true);
+
+      // Case 3: synchronous manager.start throw is caught cleanly
+      mockManager.start.mockImplementationOnce(() => {
+        throw new Error('recorder busy');
+      });
+      const onCrash = vi.fn();
+      expect(() => si.start({ onError: onCrash })).not.toThrow();
+      expect(onCrash).toHaveBeenCalledWith(expect.stringContaining('手机键盘语音'), false);
     } finally {
       if (originalRequirePlugin === undefined) {
         delete (globalThis as Record<string, unknown>).requirePlugin;
       } else {
         (globalThis as Record<string, unknown>).requirePlugin = originalRequirePlugin;
       }
+      if (originalWx === undefined) {
+        delete (globalThis as Record<string, unknown>).wx;
+      } else {
+        (globalThis as Record<string, unknown>).wx = originalWx;
+      }
     }
+  });
+
+  it('tracks overlay open states in appStore so custom-tab-bar hides whenever a bottom sheet or modal opens', () => {
+    appStore.openVoiceSheet(false);
+    appStore.openBackfillSheet(false);
+    appStore.setEditModalOpen(false);
+    expect(appStore.isAnyOverlayOpen()).toBe(false);
+
+    appStore.openVoiceSheet(true);
+    expect(appStore.isAnyOverlayOpen()).toBe(true);
+    appStore.openBackfillSheet(true);
+    expect(appStore.voiceSheetOpen).toBe(false);
+    expect(appStore.isAnyOverlayOpen()).toBe(true);
+    appStore.openBackfillSheet(false);
+    expect(appStore.isAnyOverlayOpen()).toBe(false);
   });
 
   it('queues records when offline and syncs cleanly when network recovers', () => {

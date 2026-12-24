@@ -42,6 +42,7 @@ export interface ApiBackendAdapter {
   getDailySummary(localDate?: string): Promise<{ summary: DailySummary; localDate: string }>;
   listRecords(startDate?: string, endDate?: string): Promise<HealthRecord[]>;
   deleteRecord(recordId: string): Promise<void>;
+  updateRecord(recordId: string, value: HealthRecord['value'], displayValue: string): Promise<HealthRecord>;
   undoLast(): Promise<{ undone: boolean; label?: string }>;
   parseInput(text: string, source?: RecordSource): Promise<ParseHealthResult>;
   commitCandidates(
@@ -166,6 +167,22 @@ export const apiClient = {
       action: 'delete',
       recordId,
     });
+  },
+
+  async updateRecord(
+    recordId: string,
+    value: HealthRecord['value'],
+    displayValue: string,
+  ): Promise<HealthRecord> {
+    const mock = getActiveMockAdapter();
+    if (mock) return mock.updateRecord(recordId, value, displayValue);
+    const res = await callCloud<{ ok: boolean; record: HealthRecord; error?: string }>('healthRecord', {
+      action: 'update',
+      recordId,
+      value,
+      displayValue,
+    });
+    return res.record;
   },
 
   async undoLast(): Promise<{ undone: boolean; label?: string }> {

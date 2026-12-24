@@ -61,6 +61,7 @@
       wx:if="{{quickParseResult}}"
       result="{{quickParseResult}}"
       bind:saved="onQuickSaved"
+      bind:cleared="onClearQuickInput"
     />
   </view>
 
@@ -102,7 +103,7 @@
   </view>
 
   <view class="quick-grid">
-    <view class="quick-btn" bindtap="onOpenVoice">记录体重</view>
+    <view class="quick-btn" bindtap="onOpenBackfill">手动补录</view>
     <view class="quick-btn" data-ml="250" bindtap="onQuickWater">+250ml 水</view>
     <view class="quick-btn" data-ml="500" bindtap="onQuickWater">+500ml 水</view>
     <view class="quick-btn" bindtap="onOpenVoice">记运动/饮食</view>
@@ -123,10 +124,17 @@
   </view>
 
   <view class="card">
-    <text class="section-title">今日已完成记录（{{summary.records.length}}）</text>
-    <view class="rec-row" wx:for="{{summary.records}}" wx:key="recordId">
-      <text class="muted">{{item.localDate}}</text>
-      <text class="rec-val">{{item.displayValue || item.value}}</text>
+    <text class="section-title">今日已完成记录（{{todayRecords.length}}）</text>
+    <view class="muted" wx:if="{{todayRecords.length === 0}}">今日暂无记录，可用上方输入框或手动补录添加。</view>
+    <view class="rec-row" wx:for="{{todayRecords}}" wx:key="recordId">
+      <view class="rec-info">
+        <text class="rec-val">{{item.metricLabel}} · {{item.displayValue || item.value}}</text>
+        <text class="muted">{{item.localDate}}</text>
+      </view>
+      <view class="rec-actions">
+        <text class="rec-act edit" wx:if="{{item.canEdit}}" data-id="{{item.recordId}}" bindtap="onOpenEditRecord">修改</text>
+        <text class="rec-act del" data-id="{{item.recordId}}" bindtap="onDeleteRecord">删除</text>
+      </view>
     </view>
   </view>
 
@@ -135,5 +143,26 @@
   </view>
 </view>
 
+<!-- 今日记录编辑弹窗 -->
+<view wx:if="{{editModalOpen && editingRecord}}" class="edit-mask" bindtap="onCloseEditModal">
+  <view class="edit-dialog" catchtap="noop">
+    <text class="section-title">修改{{editingRecord.metricLabel}}</text>
+    <text class="muted edit-sub">记录日期：{{editingRecord.localDate}}（{{editUnitHint}}）</text>
+    <input
+      class="edit-input"
+      value="{{editInputValue}}"
+      placeholder="请输入修改后的值"
+      bindinput="onEditInput"
+    />
+    <view class="edit-btns">
+      <button class="edit-btn-cancel" bindtap="onCloseEditModal">取消</button>
+      <button class="edit-btn-save" disabled="{{editSaving}}" bindtap="onSaveEditRecord">
+        {{editSaving ? '保存中…' : '保存修改'}}
+      </button>
+    </view>
+  </view>
+</view>
+
 <voice-recorder-sheet />
+<manual-backfill-sheet />
 <privacy-popup />

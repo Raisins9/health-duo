@@ -256,6 +256,7 @@ export function parseHealthInputRuleBased(
             lowConfidenceReason: amb.ambiguityQuestion,
             ambiguityQuestion: amb.ambiguityQuestion,
             ambiguityUnitOptions: amb.ambiguityUnitOptions,
+            ambiguityOriginalValue: amb.ambiguityUnitOptions ? num : undefined,
           });
         }
       }

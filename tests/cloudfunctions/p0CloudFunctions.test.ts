@@ -264,6 +264,28 @@ describe('MVP CloudBase cloud functions P0 security, transaction, rule-only pars
 
     const badGoal: any = await authMain({ action: 'updateProfile', patch: { goals: { dailySteps: -100 } as any } });
     expect(badGoal.ok).toBe(false);
+
+    // Valid profile + goals update persists nickname, heightCm, and all 4 MVP daily targets
+    const okUpdate: any = await authMain({
+      action: 'updateProfile',
+      patch: {
+        nickname: '小绿',
+        heightCm: 176.5,
+        goals: {
+          stageWeightTargetKg: 78.5,
+          dailySteps: 9000,
+          dailyWaterMl: 2200,
+          dailySleepMinutes: 480,
+        } as any,
+      },
+    });
+    expect(okUpdate.ok).toBe(true);
+    expect(okUpdate.user?.nickname).toBe('小绿');
+    expect(okUpdate.user?.heightCm).toBe(176.5);
+    expect(okUpdate.user?.goals?.stageWeightTargetKg).toBe(78.5);
+    expect(okUpdate.user?.goals?.dailySteps).toBe(9000);
+    expect(okUpdate.user?.goals?.dailyWaterMl).toBe(2200);
+    expect(okUpdate.user?.goals?.dailySleepMinutes).toBe(480);
   });
 
   it('healthRecord commit/idempotency/modify_last/delete/undo & parseHealthInput pure rule engine work without .where() in transactions', async () => {
@@ -296,6 +318,35 @@ describe('MVP CloudBase cloud functions P0 security, transaction, rule-only pars
     expect(undoRes.ok).toBe(true);
     expect(undoRes.undone).toBe(true);
 
+    // Direct record update validates range, runs inside strict transaction, and supports undo
+    const invalidUpd: any = await healthRecordMain({
+      action: 'update',
+      recordId: first.savedIds[0],
+      value: 5, // out of physiological weight range
+      displayValue: '5 kg',
+    });
+    expect(invalidUpd.ok).toBe(false);
+
+    const validUpd: any = await healthRecordMain({
+      action: 'update',
+      recordId: first.savedIds[0],
+      value: 95.1,
+      displayValue: '95.1 kg',
+    });
+    expect(validUpd.ok).toBe(true);
+    expect(validUpd.record?.value).toBe(95.1);
+
+    // Cross-user update must be blocked
+    mockState.setOpenId('openid_bob');
+    const crossUpd: any = await healthRecordMain({
+      action: 'update',
+      recordId: first.savedIds[0],
+      value: 60,
+      displayValue: '60 kg',
+    });
+    expect(crossUpd.ok).toBe(false);
+
+    mockState.setOpenId('openid_alice');
     const weekly: any = await reportMain({});
     expect(weekly.ok).toBe(true);
     expect(weekly.report).toBeDefined();

@@ -2,6 +2,7 @@ import { apiClient } from '../../services/apiClient';
 import { privacyService } from '../../services/privacyService';
 import { requestHabitReminderSubscription } from '../../services/subscribeService';
 import { SHARE_PERMISSION_LABELS } from '../../shared/schema/jsonSchema';
+import { roundTo } from '../../shared/parser/unitConverter';
 import type { AchievementSummary, SharePermissionKey, UserProfile } from '../../shared/schema/types';
 
 Page({
@@ -10,6 +11,14 @@ Page({
     user: null as UserProfile | null,
     achievements: null as AchievementSummary | null,
     permItems: [] as Array<{ key: SharePermissionKey; label: string; enabled: boolean }>,
+    // Editable profile & goals form
+    nicknameInput: '',
+    heightInput: '',
+    goalWeightInput: '',
+    goalStepsInput: '',
+    goalWaterInput: '',
+    goalSleepHoursInput: '',
+    savingProfile: false,
   },
   onShow() {
     if (typeof this.getTabBar === 'function' && this.getTabBar()) {
@@ -39,9 +48,95 @@ Page({
         label: SHARE_PERMISSION_LABELS[key],
         enabled: Boolean(u.sharePermissions[key]),
       }));
-      this.setData({ user: u, achievements, permItems });
+      this.setData({
+        user: u,
+        achievements,
+        permItems,
+        nicknameInput: u.nickname,
+        heightInput: String(u.heightCm),
+        goalWeightInput: String(u.goals.stageWeightTargetKg),
+        goalStepsInput: String(u.goals.dailySteps),
+        goalWaterInput: String(u.goals.dailyWaterMl),
+        goalSleepHoursInput: String(roundTo(u.goals.dailySleepMinutes / 60, 1)),
+      });
     } catch (err: any) {
       this.setData({ configError: err?.message ?? '加载用户信息失败' });
+    }
+  },
+  onNicknameInput(e: WechatMiniprogram.Input) {
+    this.setData({ nicknameInput: e.detail.value });
+  },
+  onHeightInput(e: WechatMiniprogram.Input) {
+    this.setData({ heightInput: e.detail.value });
+  },
+  onGoalWeightInput(e: WechatMiniprogram.Input) {
+    this.setData({ goalWeightInput: e.detail.value });
+  },
+  onGoalStepsInput(e: WechatMiniprogram.Input) {
+    this.setData({ goalStepsInput: e.detail.value });
+  },
+  onGoalWaterInput(e: WechatMiniprogram.Input) {
+    this.setData({ goalWaterInput: e.detail.value });
+  },
+  onGoalSleepHoursInput(e: WechatMiniprogram.Input) {
+    this.setData({ goalSleepHoursInput: e.detail.value });
+  },
+  async onSaveProfileAndGoals() {
+    const user = this.data.user;
+    if (!user || this.data.savingProfile) return;
+
+    const nickname = this.data.nicknameInput.trim().slice(0, 20);
+    const heightCm = Number(this.data.heightInput.trim());
+    const stageWeightTargetKg = Number(this.data.goalWeightInput.trim());
+    const dailySteps = Math.round(Number(this.data.goalStepsInput.trim()));
+    const dailyWaterMl = Math.round(Number(this.data.goalWaterInput.trim()));
+    const sleepHours = Number(this.data.goalSleepHoursInput.trim());
+    const dailySleepMinutes = Math.round(sleepHours * 60);
+
+    if (!nickname) {
+      wx.showToast({ title: '昵称不能为空', icon: 'none' });
+      return;
+    }
+    if (Number.isNaN(heightCm) || heightCm < 100 || heightCm > 250) {
+      wx.showToast({ title: '身高需在 100~250 cm 之间', icon: 'none' });
+      return;
+    }
+    if (Number.isNaN(stageWeightTargetKg) || stageWeightTargetKg < 25 || stageWeightTargetKg > 250) {
+      wx.showToast({ title: '目标体重需在 25~250 kg 之间', icon: 'none' });
+      return;
+    }
+    if (Number.isNaN(dailySteps) || dailySteps < 500 || dailySteps > 100000) {
+      wx.showToast({ title: '每日步数目标需在 500~100000 之间', icon: 'none' });
+      return;
+    }
+    if (Number.isNaN(dailyWaterMl) || dailyWaterMl < 200 || dailyWaterMl > 10000) {
+      wx.showToast({ title: '每日饮水目标需在 200~10000 ml 之间', icon: 'none' });
+      return;
+    }
+    if (Number.isNaN(sleepHours) || dailySleepMinutes < 180 || dailySleepMinutes > 900) {
+      wx.showToast({ title: '每日睡眠目标需在 3~15 小时之间', icon: 'none' });
+      return;
+    }
+
+    this.setData({ savingProfile: true });
+    try {
+      await apiClient.updateProfile({
+        nickname,
+        heightCm: roundTo(heightCm, 1),
+        goals: {
+          ...user.goals,
+          stageWeightTargetKg: roundTo(stageWeightTargetKg, 1),
+          dailySteps,
+          dailyWaterMl,
+          dailySleepMinutes,
+        },
+      });
+      this.setData({ savingProfile: false });
+      wx.showToast({ title: '资料与目标已保存', icon: 'success' });
+      await this.loadData();
+    } catch (err: any) {
+      this.setData({ savingProfile: false });
+      wx.showToast({ title: err?.message ?? '保存失败，请重试', icon: 'none' });
     }
   },
   async onTogglePerm(e: WechatMiniprogram.CustomEvent) {

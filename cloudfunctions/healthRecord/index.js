@@ -573,6 +573,67 @@ async function main(event) {
     });
     return { ok: true };
   }
+  if (event.action === "update" && event.recordId && event.value !== void 0) {
+    const docRes = await col.where({ recordId: event.recordId, ownerId: OPENID, deleted: false }).limit(1).get();
+    if (docRes.data.length === 0) return { ok: false, error: "\u8BB0\u5F55\u4E0D\u5B58\u5728\u6216\u65E0\u6743\u64CD\u4F5C" };
+    const doc = docRes.data[0];
+    const check = assertOwnerIsolation(doc.ownerId, OPENID);
+    if (!check.allowed) return { ok: false, error: check.reason };
+    const validation = validateParsedCandidate({
+      candidateId: `upd_${doc.recordId}`,
+      intent: "modify_last",
+      metricType: doc.metricType,
+      category: doc.category,
+      label: doc.metricType,
+      value: event.value,
+      unit: doc.unit ?? "",
+      displayValue: event.displayValue ?? String(event.value),
+      localDate: doc.localDate,
+      entryMode: doc.entryMode ?? "point",
+      confidence: 1,
+      needsConfirmation: false,
+      source: doc.source ?? "manual"
+    });
+    if (!validation.valid) {
+      return {
+        ok: false,
+        error: validation.issues.find((i) => i.severity === "error")?.message ?? "\u4FEE\u6539\u540E\u7684\u6570\u503C\u65E0\u6548"
+      };
+    }
+    const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+    const nextVersion = (doc.version ?? 1) + 1;
+    const nextDisplay = event.displayValue ?? `${event.value}${doc.unit ? ` ${doc.unit}` : ""}`;
+    await db.runTransaction(async (tx) => {
+      await tx.collection("health_records").doc(String(doc._id)).update({
+        data: {
+          value: event.value,
+          displayValue: nextDisplay,
+          version: nextVersion,
+          updatedAt: nowIso,
+          meta: {
+            ...doc.meta ?? {},
+            previousValue: doc.value,
+            previousDisplayValue: doc.displayValue
+          }
+        }
+      });
+      if (userResolved) {
+        await tx.collection("users").doc(userDocId).update({
+          data: { dataVersion: db.command.inc(1), updatedAt: nowIso }
+        });
+      }
+    });
+    return {
+      ok: true,
+      record: sanitizePublicRecord({
+        ...doc,
+        value: event.value,
+        displayValue: nextDisplay,
+        version: nextVersion,
+        updatedAt: nowIso
+      })
+    };
+  }
   if (event.action === "undo") {
     const latestRes = await col.where({ ownerId: OPENID, deleted: false }).orderBy("updatedAt", "desc").limit(1).get();
     if (latestRes.data.length === 0) {

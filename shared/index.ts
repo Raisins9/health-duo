@@ -8,6 +8,7 @@ export * from './parser/dateResolver';
 export * from './parser/unitConverter';
 export * from './parser/intentClassifier';
 export * from './parser/ruleParser';
+export * from './parser/candidateEditor';
 export * from './calculations/bodyMetrics';
 export * from './calculations/dailySummary';
 export * from './calculations/trendAnalytics';

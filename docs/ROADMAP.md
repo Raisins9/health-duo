@@ -11,7 +11,8 @@
 - [x] **家庭空间与共同挑战**：2 人上限、单家庭约束、6 项权限白名单、`getPartnerSnapshot` 只读投影、绑定时初始化温和共同挑战、鼓励/昵称接入微信 `msgSecCheck`
 - [x] **新增无排名成就徽章系统**：基于已有记录计算 5 项个人徽章（初见好习惯、连续记录 7 天、累计运动 10 次、饮水达标 7 天、规律作息 7 天）与 2 项双人陪伴徽章（双人共同运动、彼此陪伴 7 天），在「我们」与「我的」展示
 - [x] **合规与数据主权**：`__usePrivacyCheck__: true` + `<privacy-popup>` 官方隐私授权流程、`wx.openPrivacyContract` 入口、JSON/CSV 导出、`export.deleteAll` 完整级联删号与自动解绑
-- [x] **回归测试补齐**：新增成就系统单测与严格模拟 CloudBase 事务约束的云函数回归测试
+- [x] **P1 最小闭环体验完善**：确认卡片支持逐条删除、内联改数值与 `kg/斤` 单位消歧；今日记录支持修改/删除；新增 5 项手动补录表单（体重/步数/饮水/睡眠/运动）；「我的」支持编辑昵称/身高/目标；修复 `custom-tab-bar` 遮挡底部弹窗、深色模式、组件 `styleIsolation` 与 `catchtap` 空事件；强化 `touchcancel`/`onError`/拒权引导
+- [x] **回归测试补齐**：新增成就系统单测、确认卡片编辑与单位消歧单测、以及严格模拟 CloudBase 事务约束的云函数回归测试
 
 ### 正式提审前待用户本地与控制台操作
 - [ ] 本地运行 `npm run build:shared && npm run typecheck && npm test` 同步 `miniprogram/shared/` 与 7 个云函数 `index.js`

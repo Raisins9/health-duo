@@ -214,6 +214,7 @@ export interface ParsedFieldCandidate {
   lowConfidenceReason?: string;
   ambiguityQuestion?: string;
   ambiguityUnitOptions?: string[];
+  ambiguityOriginalValue?: number;
   source: RecordSource;
   measurementSource?: string;
   diff?: {

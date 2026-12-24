@@ -20,10 +20,12 @@ import {
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV as unknown as string });
 
 export async function main(event: {
-  action: 'commit' | 'list' | 'delete' | 'undo' | 'dailySummary';
+  action: 'commit' | 'list' | 'delete' | 'update' | 'undo' | 'dailySummary';
   candidates?: ParsedFieldCandidate[];
   requestedOwnerId?: string;
   recordId?: string;
+  value?: HealthRecord['value'];
+  displayValue?: string;
   rawUtterance?: string;
   clientNonce?: string;
   localDate?: string;
@@ -96,6 +98,72 @@ export async function main(event: {
       }
     });
     return { ok: true };
+  }
+
+  if (event.action === 'update' && event.recordId && event.value !== undefined) {
+    const docRes = await col.where({ recordId: event.recordId, ownerId: OPENID, deleted: false }).limit(1).get();
+    if (docRes.data.length === 0) return { ok: false, error: '记录不存在或无权操作' };
+    const doc = docRes.data[0];
+    const check = assertOwnerIsolation(doc.ownerId, OPENID);
+    if (!check.allowed) return { ok: false, error: check.reason };
+
+    const validation = validateParsedCandidate({
+      candidateId: `upd_${doc.recordId}`,
+      intent: 'modify_last',
+      metricType: doc.metricType,
+      category: doc.category,
+      label: doc.metricType,
+      value: event.value,
+      unit: doc.unit ?? '',
+      displayValue: event.displayValue ?? String(event.value),
+      localDate: doc.localDate,
+      entryMode: doc.entryMode ?? 'point',
+      confidence: 1,
+      needsConfirmation: false,
+      source: doc.source ?? 'manual',
+    });
+    if (!validation.valid) {
+      return {
+        ok: false,
+        error: validation.issues.find((i) => i.severity === 'error')?.message ?? '修改后的数值无效',
+      };
+    }
+
+    const nowIso = new Date().toISOString();
+    const nextVersion = (doc.version ?? 1) + 1;
+    const nextDisplay = event.displayValue ?? `${event.value}${doc.unit ? ` ${doc.unit}` : ''}`;
+
+    await db.runTransaction(async (tx) => {
+      await tx.collection('health_records').doc(String(doc._id)).update({
+        data: {
+          value: event.value,
+          displayValue: nextDisplay,
+          version: nextVersion,
+          updatedAt: nowIso,
+          meta: {
+            ...(doc.meta ?? {}),
+            previousValue: doc.value,
+            previousDisplayValue: doc.displayValue,
+          },
+        },
+      });
+      if (userResolved) {
+        await tx.collection('users').doc(userDocId).update({
+          data: { dataVersion: db.command.inc(1), updatedAt: nowIso },
+        });
+      }
+    });
+
+    return {
+      ok: true,
+      record: sanitizePublicRecord({
+        ...(doc as unknown as HealthRecord),
+        value: event.value,
+        displayValue: nextDisplay,
+        version: nextVersion,
+        updatedAt: nowIso,
+      }),
+    };
   }
 
   if (event.action === 'undo') {

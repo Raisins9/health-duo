@@ -95,31 +95,49 @@ Component({
       this.setData({ recording: false, statusTip: '正在整理识别结果…' });
     },
     onTouchCancel() {
-      if (!this.data.recording) return;
-      const speech = (this as any)._speech as ISpeechProvider;
+      const speech = (this as any)._speech as ISpeechProvider | undefined;
       clearInterval((this as any)._timer);
-      speech.cancel();
-      this.setData({ recording: false, cancelReady: false, durationSec: 0, statusTip: '录音已中断，请重试或直接用手机键盘语音输入' });
+      if (this.data.recording || (this as any)._pendingStart) {
+        (this as any)._pendingStart = false;
+        speech?.cancel();
+        this.setData({
+          recording: false,
+          cancelReady: false,
+          durationSec: 0,
+          statusTip: '录音已中断，请重试或直接用手机键盘自带语音输入',
+        });
+      }
     },
     startRecording() {
       const speech = (this as any)._speech as ISpeechProvider;
       clearInterval((this as any)._timer);
+      (this as any)._pendingStart = true;
       this.setData({ cancelReady: false, durationSec: 0, statusTip: '正在启动语音识别…' });
       speech.start({
         onStart: () => {
+          (this as any)._pendingStart = false;
           clearInterval((this as any)._timer);
           this.setData({ recording: true, durationSec: 0, statusTip: '正在聆听…上滑取消' });
           (this as any)._timer = setInterval(() => {
-            this.setData({ durationSec: this.data.durationSec + 1 });
+            const nextSec = this.data.durationSec + 1;
+            if (nextSec >= 60) {
+              clearInterval((this as any)._timer);
+              speech.stop();
+              this.setData({ recording: false, durationSec: 60, statusTip: '已达 60 秒上限，正在整理识别结果…' });
+              return;
+            }
+            this.setData({ durationSec: nextSec });
           }, 1000);
         },
         onPartialResult: (text) => this.setData({ inputText: text }),
         onFinalResult: (text) => {
+          (this as any)._pendingStart = false;
           clearInterval((this as any)._timer);
           this.setData({ recording: false, inputText: text, statusTip: '转写完成，正在规则解析' });
           if (text.trim()) this.onParseText('voice_rule');
         },
         onError: (reason, permissionDenied) => {
+          (this as any)._pendingStart = false;
           clearInterval((this as any)._timer);
           this.setData({ recording: false, cancelReady: false, statusTip: reason });
           if (permissionDenied) {
@@ -135,6 +153,9 @@ Component({
           }
         },
       });
+    },
+    onClearedResult() {
+      this.setData({ parseResult: null });
     },
     async onParseText(arg?: 'text_rule' | 'voice_rule' | WechatMiniprogram.TouchEvent) {
       if (!this.data.inputText.trim()) return;

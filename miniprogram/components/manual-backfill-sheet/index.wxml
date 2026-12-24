@@ -1,0 +1,107 @@
+<view wx:if="{{open}}" class="bf-mask" bindtap="onClose">
+  <view class="bf-sheet" catchtap="noop">
+    <view class="bf-head">
+      <text class="bf-title">手动补录记录</text>
+      <text class="muted" bindtap="onClose">关闭</text>
+    </view>
+
+    <view class="bf-tabs">
+      <view
+        wx:for="{{tabs}}"
+        wx:key="key"
+        class="bf-tab {{activeTab === item.key ? 'active' : ''}}"
+        data-key="{{item.key}}"
+        bindtap="onSwitchTab"
+      >
+        {{item.label}}
+      </view>
+    </view>
+
+    <view class="bf-field">
+      <text class="bf-label">记录日期</text>
+      <picker mode="date" value="{{localDate}}" bindchange="onDateChange">
+        <view class="bf-picker">{{localDate}}</view>
+      </picker>
+    </view>
+
+    <!-- 体重 -->
+    <block wx:if="{{activeTab === 'weight'}}">
+      <view class="bf-field">
+        <text class="bf-label">体重数值</text>
+        <input class="bf-input" type="digit" placeholder="例如 75.5" value="{{weightInput}}" bindinput="onWeightInput" />
+      </view>
+      <view class="bf-pill-row">
+        <view class="bf-pill {{weightUnit === 'kg' ? 'active' : ''}}" data-unit="kg" bindtap="onWeightUnitChange">公斤 (kg)</view>
+        <view class="bf-pill {{weightUnit === '斤' ? 'active' : ''}}" data-unit="斤" bindtap="onWeightUnitChange">斤（自动换算 kg）</view>
+      </view>
+    </block>
+
+    <!-- 步数 -->
+    <block wx:if="{{activeTab === 'steps'}}">
+      <view class="bf-field">
+        <text class="bf-label">当日步数</text>
+        <input class="bf-input" type="number" placeholder="例如 8200" value="{{stepsInput}}" bindinput="onStepsInput" />
+      </view>
+    </block>
+
+    <!-- 饮水 -->
+    <block wx:if="{{activeTab === 'water'}}">
+      <view class="bf-field">
+        <text class="bf-label">饮水量（ml）</text>
+        <input class="bf-input" type="number" placeholder="例如 500 或 2000" value="{{waterInput}}" bindinput="onWaterInput" />
+      </view>
+      <view class="bf-pill-row">
+        <view class="bf-pill {{waterMode === 'incremental' ? 'active' : ''}}" data-mode="incremental" bindtap="onWaterModeChange">新增饮水 (+ml)</view>
+        <view class="bf-pill {{waterMode === 'cumulative' ? 'active' : ''}}" data-mode="cumulative" bindtap="onWaterModeChange">当日累计总量</view>
+      </view>
+    </block>
+
+    <!-- 睡眠 -->
+    <block wx:if="{{activeTab === 'sleep'}}">
+      <view class="bf-two-col">
+        <view class="bf-field">
+          <text class="bf-label">入睡时间</text>
+          <picker mode="time" value="{{bedTime}}" bindchange="onBedTimeChange">
+            <view class="bf-picker">{{bedTime}}</view>
+          </picker>
+        </view>
+        <view class="bf-field">
+          <text class="bf-label">起床时间</text>
+          <picker mode="time" value="{{wakeTime}}" bindchange="onWakeTimeChange">
+            <view class="bf-picker">{{wakeTime}}</view>
+          </picker>
+        </view>
+      </view>
+      <text class="muted bf-preview">预计记录：{{sleepPreview}}</text>
+    </block>
+
+    <!-- 运动 -->
+    <block wx:if="{{activeTab === 'workout'}}">
+      <view class="bf-pill-row">
+        <view
+          wx:for="{{workoutKinds}}"
+          wx:key="key"
+          class="bf-pill {{workoutKind === item.key ? 'active' : ''}}"
+          data-kind="{{item.key}}"
+          bindtap="onWorkoutKindChange"
+        >
+          {{item.label}}
+        </view>
+      </view>
+      <view class="bf-two-col">
+        <view class="bf-field">
+          <text class="bf-label">运动名称</text>
+          <input class="bf-input" placeholder="如 跑步/练背/散步" value="{{workoutName}}" bindinput="onWorkoutNameInput" />
+        </view>
+        <view class="bf-field">
+          <text class="bf-label">时长（分钟）</text>
+          <input class="bf-input" type="number" placeholder="如 30" value="{{workoutMinutes}}" bindinput="onWorkoutMinutesInput" />
+        </view>
+      </view>
+    </block>
+
+    <button class="bf-submit" disabled="{{saving}}" bindtap="onSubmit">
+      {{saving ? '正在保存…' : '保存补录'}}
+    </button>
+  </view>
+</view>

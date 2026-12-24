@@ -25,5 +25,17 @@
 .quick-btn { background: var(--bg-card); border: 1rpx solid var(--border-hairline); border-radius: 20rpx; padding: 18rpx 8rpx; text-align: center; font-size: 22rpx; font-weight: 500; }
 .section-title { display: block; font-size: 28rpx; font-weight: 600; margin-bottom: 14rpx; }
 .tip-item { font-size: 26rpx; color: var(--text-primary); padding: 8rpx 0; }
-.rec-row { display: flex; justify-content: space-between; padding: 12rpx 0; border-bottom: 1rpx solid var(--border-hairline); }
-.rec-val { font-weight: 500; }
+.rec-row { display: flex; justify-content: space-between; align-items: center; gap: 16rpx; padding: 14rpx 0; border-bottom: 1rpx solid var(--border-hairline); }
+.rec-info { display: flex; flex-direction: column; gap: 4rpx; flex: 1; }
+.rec-val { font-weight: 500; font-size: 26rpx; }
+.rec-actions { display: flex; gap: 12rpx; flex-shrink: 0; }
+.rec-act { font-size: 22rpx; padding: 8rpx 18rpx; border-radius: 999rpx; }
+.rec-act.edit { background: var(--color-primary-soft); color: var(--color-primary); }
+.rec-act.del { background: rgba(198, 93, 71, 0.12); color: #c65d47; }
+.edit-mask { position: fixed; inset: 0; background: rgba(15, 21, 19, 0.5); z-index: 1100; display: flex; align-items: center; justify-content: center; padding: 40rpx; }
+.edit-dialog { width: 100%; background: var(--bg-card); border-radius: 32rpx; padding: 36rpx; box-sizing: border-box; }
+.edit-sub { display: block; margin-bottom: 16rpx; }
+.edit-input { height: 84rpx; background: var(--bg-subtle); border-radius: 20rpx; padding: 0 24rpx; font-size: 28rpx; color: var(--text-primary); margin-bottom: 24rpx; }
+.edit-btns { display: flex; gap: 16rpx; }
+.edit-btn-cancel { flex: 1; background: var(--bg-subtle); color: var(--text-primary); border-radius: 44rpx; font-size: 28rpx; }
+.edit-btn-save { flex: 1; background: var(--color-primary); color: #ffffff; border-radius: 44rpx; font-size: 28rpx; font-weight: 600; }

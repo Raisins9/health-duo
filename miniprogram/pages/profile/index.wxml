@@ -11,6 +11,40 @@
       <text class="muted">纯规则本地/云端解析 · 零外部 AI 调用 · 仅保存你主动记录的日常习惯</text>
     </view>
 
+    <!-- 个人资料与目标编辑 -->
+    <view class="card">
+      <text class="section-title">个人资料与每日目标</text>
+      <view class="form-grid">
+        <view class="form-cell">
+          <text class="form-label">昵称</text>
+          <input class="form-input" maxlength="20" value="{{nicknameInput}}" bindinput="onNicknameInput" />
+        </view>
+        <view class="form-cell">
+          <text class="form-label">身高 (cm)</text>
+          <input class="form-input" type="digit" value="{{heightInput}}" bindinput="onHeightInput" />
+        </view>
+        <view class="form-cell">
+          <text class="form-label">体重目标 (kg)</text>
+          <input class="form-input" type="digit" value="{{goalWeightInput}}" bindinput="onGoalWeightInput" />
+        </view>
+        <view class="form-cell">
+          <text class="form-label">每日步数</text>
+          <input class="form-input" type="number" value="{{goalStepsInput}}" bindinput="onGoalStepsInput" />
+        </view>
+        <view class="form-cell">
+          <text class="form-label">每日饮水 (ml)</text>
+          <input class="form-input" type="number" value="{{goalWaterInput}}" bindinput="onGoalWaterInput" />
+        </view>
+        <view class="form-cell">
+          <text class="form-label">每日睡眠 (小时)</text>
+          <input class="form-input" type="digit" value="{{goalSleepHoursInput}}" bindinput="onGoalSleepHoursInput" />
+        </view>
+      </view>
+      <button class="save-profile-btn" disabled="{{savingProfile}}" bindtap="onSaveProfileAndGoals">
+        {{savingProfile ? '正在保存…' : '保存资料与目标'}}
+      </button>
+    </view>
+
     <view class="card" wx:if="{{achievements}}">
       <text class="section-title">我的坚持徽章（已点亮 {{achievements.unlockedCount}}/{{achievements.totalCount}}）</text>
       <view class="badge-grid">

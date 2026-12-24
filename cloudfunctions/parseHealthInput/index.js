@@ -685,7 +685,8 @@ function parseHealthInputRuleBased(rawText, options = {}) {
             needsConfirmation: true,
             lowConfidenceReason: amb.ambiguityQuestion,
             ambiguityQuestion: amb.ambiguityQuestion,
-            ambiguityUnitOptions: amb.ambiguityUnitOptions
+            ambiguityUnitOptions: amb.ambiguityUnitOptions,
+            ambiguityOriginalValue: amb.ambiguityUnitOptions ? num : void 0
           });
         }
       }
