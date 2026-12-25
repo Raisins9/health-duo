@@ -1,21 +1,2 @@
-<view wx:if="{{open}}" class="mask" bindtap="onClose">
-  <view class="sheet" catchtap="">
-    <view class="sheet-head">
-      <text class="sheet-title">上传健康截图识别</text>
-      <text class="muted" bindtap="onClose">关闭</text>
-    </view>
-    <text class="muted">支持 Apple Fitness、体重秤、饮食照片与体检报告截图，临时图片识别后自动删除。</text>
-    <button class="pick-btn" bindtap="onChooseMedia">选择相册截图 / 拍照</button>
-
-    <view wx:if="{{validation}}" class="result-area">
-      <view wx:for="{{validation.acceptedCandidates}}" wx:key="candidateId" class="acc-row">
-        <text>{{item.label}}</text>
-        <text class="strong">{{item.displayValue}}</text>
-      </view>
-      <view wx:for="{{validation.ignoredBlocks}}" wx:key="label" class="ign-row">
-        <text class="muted">已拦截：{{item.label}} — {{item.reason}}</text>
-      </view>
-      <button wx:if="{{!validation.isDuplicate}}" class="save-btn" bindtap="onConfirmImport">确认导入</button>
-    </view>
-  </view>
-</view>
+<!-- Deprecated in v1.0 MVP: Screenshot recognition is disabled. -->
+<view wx:if="{{false}}"></view>

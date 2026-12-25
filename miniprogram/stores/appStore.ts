@@ -1,4 +1,5 @@
 import { apiClient } from '../services/apiClient';
+import { privacyService } from '../services/privacyService';
 
 type Listener = () => void;
 
@@ -6,7 +7,9 @@ class AppStore {
   private listeners: Set<Listener> = new Set();
   public activeTabIndex = 0;
   public voiceSheetOpen = false;
-  public imageSheetOpen = false;
+  public backfillSheetOpen = false;
+  public editModalOpen = false;
+  public lastActionCanUndo = false;
 
   subscribe(fn: Listener): () => void {
     this.listeners.add(fn);
@@ -24,18 +27,41 @@ class AppStore {
 
   openVoiceSheet(open: boolean): void {
     this.voiceSheetOpen = open;
+    if (open) {
+      this.backfillSheetOpen = false;
+      this.editModalOpen = false;
+    }
     this.emit();
   }
 
-  openImageSheet(open: boolean): void {
-    this.imageSheetOpen = open;
+  openBackfillSheet(open: boolean): void {
+    this.backfillSheetOpen = open;
+    if (open) {
+      this.voiceSheetOpen = false;
+      this.editModalOpen = false;
+    }
     this.emit();
   }
 
-  undoLast(): { undone: boolean; label?: string } {
-    const engine = apiClient.getEngine();
-    const u = engine.getCurrentUser();
-    const res = engine.undoLastAction(u.userId);
+  setEditModalOpen(open: boolean): void {
+    this.editModalOpen = open;
+    this.emit();
+  }
+
+  isAnyOverlayOpen(): boolean {
+    return this.voiceSheetOpen || this.backfillSheetOpen || this.editModalOpen || privacyService.visible;
+  }
+
+  markUndoAvailable(canUndo: boolean): void {
+    this.lastActionCanUndo = canUndo;
+    this.emit();
+  }
+
+  async undoLast(): Promise<{ undone: boolean; label?: string }> {
+    const res = await apiClient.undoLast();
+    if (res.undone) {
+      this.lastActionCanUndo = false;
+    }
     this.emit();
     return res;
   }

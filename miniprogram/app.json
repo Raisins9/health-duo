@@ -29,9 +29,5 @@
   "style": "v2",
   "sitemapLocation": "sitemap.json",
   "lazyCodeLoading": "requiredComponents",
-  "permission": {
-    "scope.record": {
-      "desc": "用于按住说话快速记录体重、运动、饮水等健康数据"
-    }
-  }
+  "__usePrivacyCheck__": true
 }

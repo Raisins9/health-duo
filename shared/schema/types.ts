@@ -1,13 +1,12 @@
-export type MetricCategory = 'body' | 'exercise' | 'lifestyle' | 'diet' | 'lab';
+export type MetricCategory = 'body' | 'exercise' | 'lifestyle' | 'diet';
 
 export type MetricType =
-  // 身体指标
+  // 身体与日常体态指标（非医疗诊断）
   | 'weight'
   | 'height'
   | 'bmi'
   | 'waist'
   | 'body_fat'
-  | 'blood_pressure'
   | 'resting_hr'
   | 'hrv'
   | 'vo2_max'
@@ -28,26 +27,11 @@ export type MetricType =
   | 'mood'
   | 'energy_level'
   | 'stayed_up_late'
-  // 饮食指标
+  // 饮食文字记录（不做拍照与热量估算）
   | 'meal_breakfast'
   | 'meal_lunch'
   | 'meal_dinner'
-  | 'meal_snack'
-  // 体检指标
-  | 'lab_uric_acid'
-  | 'lab_alt'
-  | 'lab_ast'
-  | 'lab_ggt'
-  | 'lab_total_cholesterol'
-  | 'lab_ldl'
-  | 'lab_hdl'
-  | 'lab_triglycerides'
-  | 'lab_apob'
-  | 'lab_fasting_glucose'
-  | 'lab_hba1c'
-  | 'lab_creatinine'
-  | 'lab_h_pylori'
-  | 'lab_custom';
+  | 'meal_snack';
 
 export type WorkMode = 'wfh' | 'office' | 'rest' | 'travel';
 
@@ -55,20 +39,12 @@ export type RecordSource =
   | 'manual'
   | 'quick_action'
   | 'voice_rule'
-  | 'voice_llm'
   | 'text_rule'
-  | 'text_llm'
-  | 'image_ocr'
   | 'import_csv'
   | 'import_json'
   | 'shortcut';
 
 export type EntryMode = 'point' | 'incremental' | 'cumulative' | 'flag';
-
-export interface BloodPressureValue {
-  systolic: number;
-  diastolic: number;
-}
 
 export interface SleepValue {
   durationMinutes: number;
@@ -89,37 +65,15 @@ export interface MealValue {
   mealType: 'breakfast' | 'lunch' | 'dinner' | 'snack';
   items: string[];
   rawText?: string;
-  estimatedCalories?: number;
-  proteinG?: number;
-  fatG?: number;
-  carbsG?: number;
-  isEstimated: true;
-  portionIncomplete?: boolean;
-}
-
-export interface LabValue {
-  indicatorName: string;
-  numericValue?: number;
-  textValue?: string; // e.g. 阴性 / 阳性
-  unit: string;
-  hospital?: string;
-  referenceRange?: string;
-  refMin?: number;
-  refMax?: number;
-  reviewDate?: string;
-  measurementSource?: string;
-  status?: 'normal' | 'above_range' | 'below_range' | 'unknown';
 }
 
 export type HealthValue =
   | number
   | string
   | boolean
-  | BloodPressureValue
   | SleepValue
   | WorkoutValue
-  | MealValue
-  | LabValue;
+  | MealValue;
 
 export interface HealthRecord {
   recordId: string;
@@ -142,7 +96,7 @@ export interface HealthRecord {
     rawUtterance?: string;
     replacesRecordId?: string;
     previousValue?: HealthValue;
-    imageFingerprint?: string;
+    previousDisplayValue?: string;
     lowConfidenceReason?: string;
     [key: string]: unknown;
   };
@@ -162,7 +116,6 @@ export interface UserGoals {
   weeklyWorkouts: number;
   weeklyCardioMinutes: number;
   dailySleepMinutes: number;
-  reviewReminderDays: number;
 }
 
 export type SharePermissionKey =
@@ -171,8 +124,7 @@ export type SharePermissionKey =
   | 'exercise'
   | 'sleep'
   | 'weight'
-  | 'diet'
-  | 'labs';
+  | 'diet';
 
 export type SharePermissions = Record<SharePermissionKey, boolean>;
 
@@ -185,9 +137,6 @@ export interface UserProfile {
   heightCm: number;
   timezone: string;
   workScheduleNote?: string;
-  aiEnabled: boolean;
-  aiMonthlyQuota: number;
-  aiUsedThisMonth: number;
   sharePermissions: SharePermissions;
   goals: UserGoals;
   dataVersion: number;
@@ -240,7 +189,7 @@ export interface ReminderItem {
   ownerId: string;
   title: string;
   dueDate: string;
-  type: 'lab_review' | 'habit' | 'weekly_report';
+  type: 'habit' | 'weekly_report';
   channel: 'in_app_todo' | 'subscribe_message';
   authorized: boolean;
   completed: boolean;
@@ -265,6 +214,7 @@ export interface ParsedFieldCandidate {
   lowConfidenceReason?: string;
   ambiguityQuestion?: string;
   ambiguityUnitOptions?: string[];
+  ambiguityOriginalValue?: number;
   source: RecordSource;
   measurementSource?: string;
   diff?: {
@@ -277,46 +227,12 @@ export interface ParsedFieldCandidate {
 export interface ParseHealthResult {
   rawText: string;
   intent: ParseIntentType;
-  engine: 'rule' | 'llm' | 'rule_fallback';
+  engine: 'rule';
   timezone: string;
   candidates: ParsedFieldCandidate[];
   warnings: string[];
   ambiguityPrompts: string[];
   unauthorizedBlocked: boolean;
-  aiQuotaExceeded?: boolean;
-  aiFallbackReason?: string;
-}
-
-export type ImageScreenshotType =
-  | 'apple_fitness'
-  | 'apple_health'
-  | 'apple_watch_workout'
-  | 'weight_scale'
-  | 'food_photo'
-  | 'lab_report'
-  | 'gym_log';
-
-export interface RawImageMetricBlock {
-  label: string;
-  rawText: string;
-  value: number | string;
-  unit?: string;
-  contextHint?: 'today' | '7d_avg' | 'year_avg' | 'goal' | 'total_energy' | 'active_energy' | 'single_workout' | 'daily_total' | 'unknown';
-  metricTypeHint?: MetricType;
-}
-
-export interface ImageValidationResult {
-  imageType: ImageScreenshotType;
-  fingerprint: string;
-  isDuplicate: boolean;
-  localDate: string;
-  acceptedCandidates: ParsedFieldCandidate[];
-  ignoredBlocks: Array<{
-    label: string;
-    rawText: string;
-    reason: string;
-  }>;
-  warnings: string[];
 }
 
 export interface DailySummary {
@@ -428,9 +344,31 @@ export interface PartnerSnapshot {
   sleepMinutes: number | null;
   weightKg: number | null;
   meals: string[] | null;
-  latestLabs: Array<{ name: string; display: string; status: string }> | null;
   workModeLabel: string | null;
   completedTasksToday: string[];
+}
+
+export type AchievementScope = 'personal' | 'couple';
+
+export interface AchievementBadge {
+  id: string;
+  scope: AchievementScope;
+  icon: string;
+  title: string;
+  description: string;
+  current: number;
+  target: number;
+  unit: string;
+  unlocked: boolean;
+  hint?: string;
+}
+
+export interface AchievementSummary {
+  unlockedCount: number;
+  totalCount: number;
+  personal: AchievementBadge[];
+  couple: AchievementBadge[];
+  noRankingNotice: string;
 }
 
 export interface ExportBundle {

@@ -1,6 +1,9 @@
 import type { TrendDataPoint } from '../../shared/schema/types';
 
 Component({
+  options: {
+    styleIsolation: 'apply-shared',
+  },
   properties: {
     points: { type: Array, value: [] },
     color: { type: String, value: '#287D65' },

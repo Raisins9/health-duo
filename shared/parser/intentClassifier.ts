@@ -2,7 +2,7 @@ import type { EntryMode, ParseIntentType } from '../schema/types';
 
 export function detectUnauthorizedPartnerEdit(text: string): boolean {
   const partnerRef = /(老婆|老公|媳妇|太太|伴侣|苏晴|她|他)/;
-  const editVerb = /(改|修改|更新|记录|删|删除|写成|改成|调成|帮.{0,3}记|把.{0,6}(体重|步数|喝水|运动|尿酸|血压))/;
+  const editVerb = /(改|修改|更新|记录|删|删除|写成|改成|调成|帮.{0,3}记|把.{0,6}(体重|步数|喝水|运动|睡眠))/;
   return partnerRef.test(text) && editVerb.test(text) && !/一起|共同|陪/.test(text);
 }
 

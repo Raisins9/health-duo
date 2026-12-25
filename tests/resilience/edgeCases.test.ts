@@ -1,40 +1,101 @@
 import { describe, expect, it, vi } from 'vitest';
 import { MockBackendEngine } from '@shared/mock/mockBackendEngine';
 import { DEMO_USER_LIN_ID, DEMO_USER_SU_ID } from '@shared/mock/seed90Days';
-import { extractHealthInputHybrid, sanitizeTextForLlm } from '@shared/parser/llmExtractor';
 import { parseHealthInputRuleBased } from '@shared/parser/ruleParser';
-import { CloudAsrSpeechProvider } from '../../miniprogram/services/speechProvider';
+import {
+  KEYBOARD_VOICE_TIP,
+  TextFallbackSpeechProvider,
+  WechatSISpeechProvider,
+  createSpeechProvider,
+} from '../../miniprogram/services/speechProvider';
+import { CLOUD_ENV_ID, ENABLE_DEV_MOCK, apiClient } from '../../miniprogram/services/apiClient';
+import { appStore } from '../../miniprogram/stores/appStore';
+import { derivePublicUserId } from '@shared/utils/idempotency';
 
-describe('Resilience: offline queue, voice denied fallback, AI failure/disabled, export/import/delete', () => {
-  it('gracefully falls back to text input when microphone permission is denied', () => {
+describe('Resilience: WechatSI + text fallback, offline queue, production apiClient defaults, export/import/delete', () => {
+  it('guides users calmly to phone keyboard voice input when WechatSI plugin is unavailable (no error, no Tencent ASR)', () => {
+    const provider = createSpeechProvider();
+    expect(provider.name).toBe('keyboard_voice_fallback');
+    expect(provider.isAvailable()).toBe(false);
+
+    const onError = vi.fn();
+    expect(() => provider.start({ onError })).not.toThrow();
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(onError.mock.calls[0][1]).toBe(false);
+    expect(onError.mock.calls[0][0]).toBe(KEYBOARD_VOICE_TIP);
+    expect(onError.mock.calls[0][0]).toContain('微信键盘');
+
+    const textOnly = new TextFallbackSpeechProvider();
+    expect(textOnly.isAvailable()).toBe(false);
+  });
+
+  it('uses WechatSI plugin automatically when requirePlugin("WechatSI") is available and handles wx.authorize denial & start errors cleanly', () => {
+    const originalRequirePlugin = (globalThis as Record<string, unknown>).requirePlugin;
     const originalWx = (globalThis as Record<string, unknown>).wx;
-    const mockRecorder = {
-      onStart: vi.fn(),
-      onStop: vi.fn(),
+    const mockManager: Record<string, any> = {
       start: vi.fn(),
       stop: vi.fn(),
     };
-    (globalThis as Record<string, unknown>).wx = {
-      getRecorderManager: () => mockRecorder,
-      authorize: ({ fail }: { fail?: () => void }) => fail?.(),
-    };
+    (globalThis as Record<string, unknown>).requirePlugin = (name: string) =>
+      name === 'WechatSI' ? { getRecordRecognitionManager: () => mockManager } : null;
 
     try {
-      const provider = new CloudAsrSpeechProvider();
-      expect(provider.isAvailable()).toBe(true);
+      // Case 1: wx.authorize denies scope.record -> guides keyboard voice & does not launch manager
+      (globalThis as Record<string, unknown>).wx = {
+        authorize: ({ fail }: { fail?: () => void }) => fail?.(),
+      };
+      const siDenied = new WechatSISpeechProvider();
+      expect(siDenied.isAvailable()).toBe(true);
+      const onDeniedErr = vi.fn();
+      siDenied.start({ onError: onDeniedErr });
+      expect(mockManager.start).not.toHaveBeenCalled();
+      expect(onDeniedErr).toHaveBeenCalledWith(expect.stringContaining('手机键盘自带语音'), true);
+
+      // Case 2: wx.authorize succeeds -> launches manager and handles runtime onError
+      (globalThis as Record<string, unknown>).wx = {
+        authorize: ({ success }: { success?: () => void }) => success?.(),
+      };
+      const si = new WechatSISpeechProvider();
       const onError = vi.fn();
-      expect(() => provider.start({ onError })).not.toThrow();
-      expect(onError).toHaveBeenCalledTimes(1);
-      expect(onError.mock.calls[0][1]).toBe(true);
-      expect(onError.mock.calls[0][0]).toContain('文字输入');
-      expect(mockRecorder.start).not.toHaveBeenCalled();
+      si.start({ onError });
+      expect(mockManager.start).toHaveBeenCalledWith({ lang: 'zh_CN', duration: 60000 });
+      mockManager.onError({ retcode: -30001, msg: 'auth denied' });
+      expect(onError).toHaveBeenCalledWith(expect.stringContaining('手机键盘自带语音'), true);
+
+      // Case 3: synchronous manager.start throw is caught cleanly
+      mockManager.start.mockImplementationOnce(() => {
+        throw new Error('recorder busy');
+      });
+      const onCrash = vi.fn();
+      expect(() => si.start({ onError: onCrash })).not.toThrow();
+      expect(onCrash).toHaveBeenCalledWith(expect.stringContaining('手机键盘语音'), false);
     } finally {
+      if (originalRequirePlugin === undefined) {
+        delete (globalThis as Record<string, unknown>).requirePlugin;
+      } else {
+        (globalThis as Record<string, unknown>).requirePlugin = originalRequirePlugin;
+      }
       if (originalWx === undefined) {
         delete (globalThis as Record<string, unknown>).wx;
       } else {
         (globalThis as Record<string, unknown>).wx = originalWx;
       }
     }
+  });
+
+  it('tracks overlay open states in appStore so custom-tab-bar hides whenever a bottom sheet or modal opens', () => {
+    appStore.openVoiceSheet(false);
+    appStore.openBackfillSheet(false);
+    appStore.setEditModalOpen(false);
+    expect(appStore.isAnyOverlayOpen()).toBe(false);
+
+    appStore.openVoiceSheet(true);
+    expect(appStore.isAnyOverlayOpen()).toBe(true);
+    appStore.openBackfillSheet(true);
+    expect(appStore.voiceSheetOpen).toBe(false);
+    expect(appStore.isAnyOverlayOpen()).toBe(true);
+    appStore.openBackfillSheet(false);
+    expect(appStore.isAnyOverlayOpen()).toBe(false);
   });
 
   it('queues records when offline and syncs cleanly when network recovers', () => {
@@ -54,44 +115,15 @@ describe('Resilience: offline queue, voice denied fallback, AI failure/disabled,
     expect(flushed.remaining).toBe(0);
   });
 
-  it('sanitizes personal info before LLM and falls back to rule parser when AI fails or is disabled', async () => {
-    const sanitized = sanitizeTextForLlm('林深在华山医院体检openid:abc12345尿酸551手机13800138000');
-    expect(sanitized).not.toContain('林深');
-    expect(sanitized).not.toContain('abc12345');
-    expect(sanitized).not.toContain('13800138000');
-    expect(sanitized).not.toContain('华山医院');
+  it('enforces production Mini Program apiClient defaults and anonymized public userId', async () => {
+    expect(CLOUD_ENV_ID).toBe('');
+    expect(ENABLE_DEV_MOCK).toBe(false);
+    expect(apiClient.isDevMockActive()).toBe(false);
+    await expect(apiClient.ensureAuth()).rejects.toThrow(/CLOUD_ENV_ID/);
 
-    const disabledRes = await extractHealthInputHybrid(
-      '今天早饭吃了个不明能量棒',
-      { referenceDate: new Date('2026-12-23T04:00:00Z') },
-      { aiEnabled: false, monthlyQuota: 120, usedThisMonth: 0 },
-    );
-    expect(disabledRes.engine).toBe('rule');
-    expect(disabledRes.aiFallbackReason).toContain('已关闭');
-
-    const failedRes = await extractHealthInputHybrid(
-      '今天体重九十六点三公斤',
-      { referenceDate: new Date('2026-12-23T04:00:00Z') },
-      {
-        aiEnabled: true,
-        monthlyQuota: 120,
-        usedThisMonth: 10,
-        provider: async () => {
-          throw new Error('503 service unavailable');
-        },
-      },
-    );
-    expect(failedRes.candidates[0].value).toBe(96.3);
-  });
-
-  it('handles quota limit cleanly without losing rule parsing', async () => {
-    const quotaRes = await extractHealthInputHybrid(
-      '随便说点模糊的话',
-      { referenceDate: new Date('2026-12-23T04:00:00Z') },
-      { aiEnabled: true, monthlyQuota: 100, usedThisMonth: 100 },
-    );
-    expect(quotaRes.aiQuotaExceeded).toBe(true);
-    expect(quotaRes.engine).toBe('rule_fallback');
+    const pub = derivePublicUserId('o_real_user_a');
+    expect(pub).toMatch(/^usr_[0-9a-f]+$/);
+    expect(pub).not.toBe('o_real_user_a');
   });
 
   it('exports JSON/CSV, imports deduplicated data, and permanently deletes user data without harming partner', () => {
@@ -102,7 +134,6 @@ describe('Resilience: offline queue, voice denied fallback, AI failure/disabled,
     const csv = engine.exportUserCsv(DEMO_USER_LIN_ID);
     expect(csv.split('\n')[0]).toContain('recordId,localDate,category,metricType');
 
-    // Duplicate import skips existing keys
     const dupImport = engine.importUserJson(DEMO_USER_LIN_ID, bundle);
     expect(dupImport.imported).toBe(0);
     expect(dupImport.skippedDuplicates).toBe(bundle.records.length);

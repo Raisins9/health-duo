@@ -109,7 +109,6 @@ var METRIC_META_MAP = {
   bmi: { type: "bmi", label: "BMI", category: "body", defaultUnit: "kg/m\xB2", min: 10, max: 60 },
   waist: { type: "waist", label: "\u8170\u56F4", category: "body", defaultUnit: "cm", min: 45, max: 180 },
   body_fat: { type: "body_fat", label: "\u4F53\u8102\u7387", category: "body", defaultUnit: "%", min: 3, max: 65 },
-  blood_pressure: { type: "blood_pressure", label: "\u8840\u538B", category: "body", defaultUnit: "mmHg" },
   resting_hr: { type: "resting_hr", label: "\u9759\u606F\u5FC3\u7387", category: "body", defaultUnit: "bpm", min: 30, max: 140 },
   hrv: { type: "hrv", label: "HRV", category: "body", defaultUnit: "ms", min: 5, max: 250 },
   vo2_max: { type: "vo2_max", label: "\u6709\u6C27\u9002\u80FD", category: "body", defaultUnit: "mL/kg/min", min: 15, max: 90 },
@@ -131,21 +130,7 @@ var METRIC_META_MAP = {
   meal_breakfast: { type: "meal_breakfast", label: "\u65E9\u9910", category: "diet", defaultUnit: "\u9910" },
   meal_lunch: { type: "meal_lunch", label: "\u5348\u9910", category: "diet", defaultUnit: "\u9910" },
   meal_dinner: { type: "meal_dinner", label: "\u665A\u9910", category: "diet", defaultUnit: "\u9910" },
-  meal_snack: { type: "meal_snack", label: "\u52A0\u9910", category: "diet", defaultUnit: "\u9910" },
-  lab_uric_acid: { type: "lab_uric_acid", label: "\u5C3F\u9178", category: "lab", defaultUnit: "\u03BCmol/L", min: 50, max: 1200, refMin: 150, refMax: 420, refText: "150-420 \u03BCmol/L\uFF08\u6210\u4EBA\u53C2\u8003\uFF09" },
-  lab_alt: { type: "lab_alt", label: "ALT \u8C37\u4E19\u8F6C\u6C28\u9176", category: "lab", defaultUnit: "U/L", min: 1, max: 1e3, refMin: 0, refMax: 40, refText: "0-40 U/L" },
-  lab_ast: { type: "lab_ast", label: "AST \u8C37\u8349\u8F6C\u6C28\u9176", category: "lab", defaultUnit: "U/L", min: 1, max: 1e3, refMin: 0, refMax: 40, refText: "0-40 U/L" },
-  lab_ggt: { type: "lab_ggt", label: "GGT \u8C37\u6C28\u9170\u8F6C\u79FB\u9176", category: "lab", defaultUnit: "U/L", min: 1, max: 1e3, refMin: 0, refMax: 50, refText: "0-50 U/L" },
-  lab_total_cholesterol: { type: "lab_total_cholesterol", label: "\u603B\u80C6\u56FA\u9187", category: "lab", defaultUnit: "mmol/L", min: 0.5, max: 20, refMin: 2.8, refMax: 5.2, refText: "2.8-5.2 mmol/L" },
-  lab_ldl: { type: "lab_ldl", label: "LDL \u4F4E\u5BC6\u5EA6\u8102\u86CB\u767D", category: "lab", defaultUnit: "mmol/L", min: 0.2, max: 15, refMin: 0, refMax: 3.4, refText: "< 3.4 mmol/L" },
-  lab_hdl: { type: "lab_hdl", label: "HDL \u9AD8\u5BC6\u5EA6\u8102\u86CB\u767D", category: "lab", defaultUnit: "mmol/L", min: 0.2, max: 6, refMin: 1, refMax: 2.2, refText: "\u2265 1.0 mmol/L" },
-  lab_triglycerides: { type: "lab_triglycerides", label: "\u7518\u6CB9\u4E09\u916F", category: "lab", defaultUnit: "mmol/L", min: 0.1, max: 30, refMin: 0, refMax: 1.7, refText: "< 1.7 mmol/L" },
-  lab_apob: { type: "lab_apob", label: "ApoB \u8F7D\u8102\u86CB\u767DB", category: "lab", defaultUnit: "g/L", min: 0.1, max: 5, refMin: 0.6, refMax: 1.1, refText: "0.6-1.1 g/L" },
-  lab_fasting_glucose: { type: "lab_fasting_glucose", label: "\u7A7A\u8179\u8840\u7CD6", category: "lab", defaultUnit: "mmol/L", min: 1.5, max: 30, refMin: 3.9, refMax: 6.1, refText: "3.9-6.1 mmol/L" },
-  lab_hba1c: { type: "lab_hba1c", label: "HbA1c \u7CD6\u5316\u8840\u7EA2\u86CB\u767D", category: "lab", defaultUnit: "%", min: 3, max: 18, refMin: 4, refMax: 6, refText: "4.0-6.0 %" },
-  lab_creatinine: { type: "lab_creatinine", label: "\u808C\u9150", category: "lab", defaultUnit: "\u03BCmol/L", min: 10, max: 1500, refMin: 41, refMax: 111, refText: "41-111 \u03BCmol/L" },
-  lab_h_pylori: { type: "lab_h_pylori", label: "\u5E7D\u95E8\u87BA\u6746\u83CC", category: "lab", defaultUnit: "", refText: "\u9634\u6027" },
-  lab_custom: { type: "lab_custom", label: "\u81EA\u5B9A\u4E49\u4F53\u68C0\u6307\u6807", category: "lab", defaultUnit: "" }
+  meal_snack: { type: "meal_snack", label: "\u52A0\u9910", category: "diet", defaultUnit: "\u9910" }
 };
 var HEALTH_PARSE_JSON_SCHEMA = {
   $schema: "https://json-schema.org/draft/2020-12/schema",
@@ -165,7 +150,7 @@ var HEALTH_PARSE_JSON_SCHEMA = {
         required: ["metricType", "category", "value", "unit", "localDate", "entryMode", "confidence"],
         properties: {
           metricType: { type: "string", enum: Object.keys(METRIC_META_MAP) },
-          category: { type: "string", enum: ["body", "exercise", "lifestyle", "diet", "lab"] },
+          category: { type: "string", enum: ["body", "exercise", "lifestyle", "diet"] },
           value: {},
           unit: { type: "string" },
           localDate: { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$" },
@@ -209,10 +194,6 @@ function extractDailyScalar(dayRecords, metricType) {
   const last = filtered[filtered.length - 1];
   if (metricType === "sleep") {
     return last.value?.durationMinutes ?? null;
-  }
-  if (metricType.startsWith("lab_")) {
-    const lab = last.value;
-    return typeof lab?.numericValue === "number" ? lab.numericValue : null;
   }
   return typeof last.value === "number" ? last.value : null;
 }
@@ -366,28 +347,101 @@ function computeWorkModeComparison(params) {
   };
 }
 
+// shared/utils/idempotency.ts
+function computeSimpleHash(input) {
+  let h1 = 2166136261;
+  let h2 = 16777619;
+  for (let i = 0; i < input.length; i++) {
+    const ch = input.charCodeAt(i);
+    h1 ^= ch;
+    h1 = Math.imul(h1, 16777619);
+    h2 ^= ch ^ i;
+    h2 = Math.imul(h2, 2246822507);
+  }
+  const part1 = (h1 >>> 0).toString(16).padStart(8, "0");
+  const part2 = (h2 >>> 0).toString(16).padStart(8, "0");
+  return `${part1}${part2}`;
+}
+function derivePublicUserId(openId) {
+  return `usr_${computeSimpleHash(`health_duo_uid_v1|${openId}`)}`;
+}
+
+// cloudfunctions/common/src/cloudHelpers.ts
+async function safeDocGet(col, docId) {
+  try {
+    const res = await col.doc(docId).get();
+    return res?.data ?? null;
+  } catch (err) {
+    const msg = String(err?.message ?? err?.errMsg ?? err ?? "");
+    if (msg.includes("does not exist") || msg.includes("not exist") || msg.includes("not found") || msg.includes("DOCUMENT_NOT_FOUND") || err?.errCode === -502005) {
+      return null;
+    }
+    throw err;
+  }
+}
+async function resolveUserDoc(db, openId) {
+  const deterministicId = derivePublicUserId(openId);
+  const direct = await safeDocGet(db.collection("users"), deterministicId);
+  if (direct) {
+    return { docId: deterministicId, doc: direct };
+  }
+  const legacy = await db.collection("users").where({ openId }).limit(1).get();
+  if (legacy.data.length > 0) {
+    return { docId: String(legacy.data[0]._id), doc: legacy.data[0] };
+  }
+  return null;
+}
+async function fetchAllUserRecords(db, openId, options) {
+  const pageSize = 1e3;
+  const all = [];
+  let skip = 0;
+  const query = { ownerId: openId, deleted: false };
+  if (options?.startDate && options?.endDate) {
+    query.localDate = db.command.and(db.command.gte(options.startDate), db.command.lte(options.endDate));
+  } else if (options?.startDate) {
+    query.localDate = db.command.gte(options.startDate);
+  } else if (options?.endDate) {
+    query.localDate = db.command.lte(options.endDate);
+  }
+  while (true) {
+    const res = await db.collection("health_records").where(query).orderBy("occurredAt", "desc").skip(skip).limit(pageSize).get();
+    const batch = res.data ?? [];
+    all.push(...batch);
+    if (batch.length < pageSize) break;
+    skip += batch.length;
+    if (skip >= 5e4) break;
+  }
+  return all;
+}
+
 // cloudfunctions/statistics/src/index.ts
 import_wx_server_sdk.default.init({ env: import_wx_server_sdk.default.DYNAMIC_CURRENT_ENV });
-var db = import_wx_server_sdk.default.database();
 async function main(event) {
   const { OPENID } = import_wx_server_sdk.default.getWXContext();
   if (!OPENID) return { ok: false, error: "\u672A\u767B\u5F55" };
-  const userRes = await db.collection("users").where({ openId: OPENID }).limit(1).get();
-  const dataVersion = userRes.data[0]?.dataVersion ?? 1;
-  const cacheKey = `${event.metricType ?? "wm"}:${event.startDate}:${event.endDate}:v${dataVersion}`;
-  const cached = await db.collection("stats_cache").where({ ownerId: OPENID, cacheKey }).limit(1).get();
-  if (cached.data.length > 0) {
-    return { ok: true, cached: true, data: cached.data[0].payload };
+  if (!event.startDate || !event.endDate) return { ok: false, error: "\u7F3A\u5C11\u8D77\u6B62\u65E5\u671F\u53C2\u6570" };
+  const db = import_wx_server_sdk.default.database();
+  const userResolved = await resolveUserDoc(db, OPENID);
+  const dataVersion = typeof userResolved?.doc?.dataVersion === "number" ? userResolved.doc.dataVersion : 1;
+  const modePrefix = event.includeWorkMode ? "wm" : `trend:${event.metricType ?? "weight"}`;
+  const cacheKey = `${modePrefix}:${event.startDate}:${event.endDate}:v${dataVersion}`;
+  const cacheDocId = `${derivePublicUserId(OPENID)}_${computeSimpleHash(cacheKey)}`;
+  const cached = await safeDocGet(db.collection("stats_cache"), cacheDocId);
+  if (cached && cached.ownerId === OPENID && cached.cacheKey === cacheKey) {
+    return { ok: true, cached: true, data: cached.payload };
   }
-  const recRes = await db.collection("health_records").where({ ownerId: OPENID, deleted: false }).limit(1e3).get();
-  const records = recRes.data;
+  const queryStart = addDaysToLocalDate(event.startDate, -6);
+  const records = await fetchAllUserRecords(db, OPENID, {
+    startDate: queryStart,
+    endDate: event.endDate
+  });
   const payload = event.includeWorkMode ? computeWorkModeComparison({ records, startDate: event.startDate, endDate: event.endDate }) : computeTrendSeries({
     records,
     metricType: event.metricType ?? "weight",
     startDate: event.startDate,
     endDate: event.endDate
   });
-  await db.collection("stats_cache").add({
+  await db.collection("stats_cache").doc(cacheDocId).set({
     data: { ownerId: OPENID, cacheKey, payload, createdAt: (/* @__PURE__ */ new Date()).toISOString() }
   });
   return { ok: true, cached: false, data: payload };

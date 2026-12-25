@@ -1,38 +1,38 @@
 import cloud from 'wx-server-sdk';
-import { extractHealthInputHybrid } from '@shared/parser/llmExtractor';
+import { parseHealthInputRuleBased } from '@shared/parser/ruleParser';
+import type { HealthRecord, RecordSource } from '@shared/schema/types';
 import { DEFAULT_TIMEZONE } from '@shared/utils/time';
+import { resolveUserDoc } from '../../common/src/cloudHelpers';
 
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV as unknown as string });
-const db = cloud.database();
 
-export async function main(event: { text?: string; timeZone?: string }) {
+/**
+ * 最基本版纯规则解析云函数：
+ * 零外部大模型依赖、零 AI 成本，直接基于 shared/parser/ruleParser 结合用户近期记录完成提取与纠错对比。
+ */
+export async function main(event: { text?: string; timeZone?: string; source?: RecordSource }) {
   const { OPENID } = cloud.getWXContext();
   if (!OPENID) return { ok: false, error: '未登录' };
   if (!event.text || !event.text.trim()) return { ok: false, error: '输入内容为空' };
 
-  const userRes = await db.collection('users').where({ openId: OPENID }).limit(1).get();
-  const user = userRes.data[0];
-  const monthKey = new Date().toISOString().slice(0, 7);
-  const usageRes = await db.collection('ai_usage').where({ ownerId: OPENID, monthKey }).limit(1).get();
-  const usedThisMonth = usageRes.data[0]?.count ?? 0;
-  const monthlyQuota = user?.aiMonthlyQuota ?? Number(process.env.AI_MONTHLY_QUOTA_PER_USER || 120);
+  const db = cloud.database();
+  const userResolved = await resolveUserDoc(db, OPENID);
+  const userDoc = userResolved?.doc ?? null;
+  const timeZone = event.timeZone ?? (typeof userDoc?.timezone === 'string' ? userDoc.timezone : DEFAULT_TIMEZONE);
 
-  const result = await extractHealthInputHybrid(
-    event.text,
-    { timeZone: event.timeZone ?? user?.timezone ?? DEFAULT_TIMEZONE },
-    {
-      aiEnabled: Boolean(user?.aiEnabled ?? false),
-      monthlyQuota,
-      usedThisMonth,
-      provider:
-        process.env.LLM_PROVIDER === 'openai_compatible' && process.env.LLM_API_KEY
-          ? async () => {
-              // Increment usage atomically in real deployment and call configured endpoint with sanitized text only.
-              return null;
-            }
-          : undefined,
-    },
-  );
+  const recentRes = await db
+    .collection('health_records')
+    .where({ ownerId: OPENID, deleted: false })
+    .orderBy('occurredAt', 'desc')
+    .limit(20)
+    .get();
+  const recentRecords = (recentRes.data ?? []) as unknown as HealthRecord[];
+
+  const result = parseHealthInputRuleBased(event.text, {
+    timeZone,
+    source: event.source ?? 'text_rule',
+    recentRecords,
+  });
 
   return { ok: true, result };
 }

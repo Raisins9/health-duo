@@ -35,31 +35,179 @@ __export(index_exports, {
 });
 module.exports = __toCommonJS(index_exports);
 var import_wx_server_sdk = __toESM(require("wx-server-sdk"));
+
+// shared/utils/idempotency.ts
+function computeSimpleHash(input) {
+  let h1 = 2166136261;
+  let h2 = 16777619;
+  for (let i = 0; i < input.length; i++) {
+    const ch = input.charCodeAt(i);
+    h1 ^= ch;
+    h1 = Math.imul(h1, 16777619);
+    h2 ^= ch ^ i;
+    h2 = Math.imul(h2, 2246822507);
+  }
+  const part1 = (h1 >>> 0).toString(16).padStart(8, "0");
+  const part2 = (h2 >>> 0).toString(16).padStart(8, "0");
+  return `${part1}${part2}`;
+}
+function derivePublicUserId(openId) {
+  return `usr_${computeSimpleHash(`health_duo_uid_v1|${openId}`)}`;
+}
+function isOwnedTempFileId(fileID, openId, folder) {
+  if (typeof fileID !== "string" || !fileID.startsWith("cloud://")) return false;
+  const match = /^cloud:\/\/[^/]+\/(.+)$/.exec(fileID);
+  if (!match) return false;
+  const objectPath = match[1];
+  if (!objectPath || objectPath.includes("..") || objectPath.includes("//") || objectPath.includes("\\") || /[?#\s]/.test(objectPath)) {
+    return false;
+  }
+  const expectedPrefix = `${folder}/${derivePublicUserId(openId)}/`;
+  if (!objectPath.startsWith(expectedPrefix)) return false;
+  const filename = objectPath.slice(expectedPrefix.length);
+  return filename.length > 0 && !filename.includes("/");
+}
+
+// cloudfunctions/common/src/cloudHelpers.ts
+var import_node_crypto = __toESM(require("node:crypto"), 1);
+function signTencentCloudTC3(params) {
+  const { secretId, secretKey, service, host, action, version, region, payload, timestampSec } = params;
+  const date = new Date(timestampSec * 1e3).toISOString().slice(0, 10);
+  const contentType = "application/json; charset=utf-8";
+  const hashedPayload = import_node_crypto.default.createHash("sha256").update(payload).digest("hex");
+  const canonicalHeaders = `content-type:${contentType}
+host:${host}
+x-tc-action:${action.toLowerCase()}
+`;
+  const signedHeaders = "content-type;host;x-tc-action";
+  const canonicalRequest = ["POST", "/", "", canonicalHeaders, signedHeaders, hashedPayload].join("\n");
+  const credentialScope = `${date}/${service}/tc3_request`;
+  const hashedCanonicalRequest = import_node_crypto.default.createHash("sha256").update(canonicalRequest).digest("hex");
+  const stringToSign = ["TC3-HMAC-SHA256", String(timestampSec), credentialScope, hashedCanonicalRequest].join("\n");
+  const hmac = (key, data) => import_node_crypto.default.createHmac("sha256", key).update(data).digest();
+  const secretDate = hmac(`TC3${secretKey}`, date);
+  const secretService = hmac(secretDate, service);
+  const secretSigning = hmac(secretService, "tc3_request");
+  const signature = import_node_crypto.default.createHmac("sha256", secretSigning).update(stringToSign).digest("hex");
+  const authorization = `TC3-HMAC-SHA256 Credential=${secretId}/${credentialScope}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
+  return {
+    Authorization: authorization,
+    "Content-Type": contentType,
+    Host: host,
+    "X-TC-Action": action,
+    "X-TC-Version": version,
+    "X-TC-Region": region,
+    "X-TC-Timestamp": String(timestampSec)
+  };
+}
+
+// cloudfunctions/speechToText/src/index.ts
 import_wx_server_sdk.default.init({ env: import_wx_server_sdk.default.DYNAMIC_CURRENT_ENV });
+var ALLOWED_FORMATS = /* @__PURE__ */ new Set(["mp3", "wav", "aac", "m4a", "silk", "pcm", "ogg-opus"]);
+var MAX_AUDIO_BYTES = 3 * 1024 * 1024;
 async function main(event) {
   const { OPENID } = import_wx_server_sdk.default.getWXContext();
   if (!OPENID) return { ok: false, error: "\u672A\u767B\u5F55" };
-  if (!event.fileID) return { ok: false, error: "\u7F3A\u5C11\u4E34\u65F6\u97F3\u9891 fileID" };
-  const provider = process.env.ASR_PROVIDER || "mock";
+  if (!event.fileID || !isOwnedTempFileId(event.fileID, OPENID, "tmp_audio")) {
+    return {
+      ok: false,
+      code: "FORBIDDEN_FILE_ID",
+      fallbackToText: true,
+      error: "\u975E\u6CD5\u6216\u975E\u672C\u4EBA\u7684\u4E34\u65F6\u97F3\u9891\u8DEF\u5F84\uFF0C\u5DF2\u62D2\u7EDD\u8BBF\u95EE"
+    };
+  }
+  const verifiedFileID = event.fileID;
+  const provider = (process.env.ASR_PROVIDER || "").trim().toLowerCase();
+  const secretId = (process.env.TENCENT_SECRET_ID || "").trim();
+  const secretKey = (process.env.TENCENT_SECRET_KEY || "").trim();
   try {
-    if (provider === "mock" || !process.env.TENCENT_SECRET_ID || !process.env.TENCENT_SECRET_KEY) {
+    if (provider !== "tencent" || !secretId || !secretKey) {
       return {
-        ok: true,
-        provider: "mock",
-        text: "",
+        ok: false,
+        code: "ASR_NOT_CONFIGURED",
+        provider: "unconfigured",
         fallbackToText: true,
-        message: "\u672A\u914D\u7F6E\u4E91\u7AEF ASR \u5BC6\u94A5\uFF0C\u8BF7\u5728\u4E91\u51FD\u6570\u73AF\u5883\u53D8\u91CF\u914D\u7F6E TENCENT_SECRET_ID/KEY \u6216\u542F\u7528\u5FAE\u4FE1\u540C\u58F0\u4F20\u8BD1\u63D2\u4EF6\u3002"
+        error: "\u4E91\u7AEF\u8BED\u97F3\u8BC6\u522B\u670D\u52A1\u672A\u914D\u7F6E\uFF0C\u8BF7\u542F\u7528\u5FAE\u4FE1\u540C\u58F0\u4F20\u8BD1\u63D2\u4EF6\u6216\u76F4\u63A5\u4F7F\u7528\u6587\u5B57\u8F93\u5165\u3002"
       };
     }
+    const dl = await import_wx_server_sdk.default.downloadFile({ fileID: verifiedFileID });
+    const audioBuf = dl?.fileContent;
+    if (!audioBuf || audioBuf.length === 0) {
+      return { ok: false, code: "EMPTY_AUDIO", fallbackToText: true, error: "\u5F55\u97F3\u6587\u4EF6\u4E3A\u7A7A\uFF0C\u8BF7\u91CD\u65B0\u5F55\u5236\u6216\u4F7F\u7528\u6587\u5B57\u8F93\u5165" };
+    }
+    if (audioBuf.length > MAX_AUDIO_BYTES) {
+      return { ok: false, code: "AUDIO_TOO_LARGE", fallbackToText: true, error: "\u5355\u6B21\u5F55\u97F3\u4F53\u79EF\u8D85\u8FC7 3MB \u4E0A\u9650\uFF0C\u8BF7\u7F29\u77ED\u5F55\u97F3\u6216\u4F7F\u7528\u6587\u5B57\u8F93\u5165" };
+    }
+    const rawFmt = (event.format || "mp3").trim().toLowerCase();
+    const voiceFormat = ALLOWED_FORMATS.has(rawFmt) ? rawFmt : "mp3";
+    const region = (process.env.TENCENT_ASR_REGION || "ap-shanghai").trim();
+    const engServiceType = (process.env.TENCENT_ASR_ENGINE_MODEL || "16k_zh").trim();
+    const payload = JSON.stringify({
+      EngSerViceType: engServiceType,
+      SourceType: 1,
+      VoiceFormat: voiceFormat,
+      Data: audioBuf.toString("base64"),
+      DataLen: audioBuf.length
+    });
+    const host = "asr.tencentcloudapi.com";
+    const headers = signTencentCloudTC3({
+      secretId,
+      secretKey,
+      service: "asr",
+      host,
+      action: "SentenceRecognition",
+      version: "2019-06-14",
+      region,
+      payload,
+      timestampSec: Math.floor(Date.now() / 1e3)
+    });
+    const controller = new AbortController();
+    const timeoutMs = Number(process.env.ASR_TIMEOUT_MS || 2e4);
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    let resp;
+    try {
+      resp = await fetch(`https://${host}/`, {
+        method: "POST",
+        headers,
+        body: payload,
+        signal: controller.signal
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+    if (!resp.ok) {
+      return {
+        ok: false,
+        code: "ASR_HTTP_ERROR",
+        fallbackToText: true,
+        error: `\u4E91\u7AEF\u8BED\u97F3\u8BC6\u522B\u8BF7\u6C42\u5931\u8D25\uFF08HTTP ${resp.status}\uFF09\uFF0C\u8BF7\u6539\u7528\u6587\u5B57\u8F93\u5165`
+      };
+    }
+    const body = await resp.json();
+    if (body?.Response?.Error) {
+      return {
+        ok: false,
+        code: body.Response.Error.Code || "ASR_PROVIDER_ERROR",
+        fallbackToText: true,
+        error: "\u4E91\u7AEF\u8BED\u97F3\u8BC6\u522B\u8FD4\u56DE\u9519\u8BEF\uFF0C\u8BF7\u6539\u7528\u6587\u5B57\u8F93\u5165"
+      };
+    }
+    const text = (body?.Response?.Result || "").trim();
     return {
       ok: true,
       provider: "tencent_asr",
-      text: "",
-      message: "\u5DF2\u9884\u7559\u817E\u8BAF\u4E91 ASR \u63A5\u5165\u70B9\uFF08\u8BE6\u89C1 docs/DEPLOYMENT.md\uFF09\u3002"
+      text
+    };
+  } catch {
+    return {
+      ok: false,
+      code: "ASR_RUNTIME_ERROR",
+      fallbackToText: true,
+      error: "\u4E91\u7AEF\u8BED\u97F3\u8BC6\u522B\u6682\u65F6\u4E0D\u53EF\u7528\uFF0C\u8BF7\u6539\u7528\u6587\u5B57\u8F93\u5165"
     };
   } finally {
     try {
-      await import_wx_server_sdk.default.deleteFile({ fileList: [event.fileID] });
+      await import_wx_server_sdk.default.deleteFile({ fileList: [verifiedFileID] });
     } catch {
       console.warn("[speechToText] temp audio cleanup skipped");
     }

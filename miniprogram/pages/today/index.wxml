@@ -5,11 +5,64 @@
   </view>
 </nav-header>
 
+<view class="page-container" wx:if="{{configError}}">
+  <view class="card">
+    <text class="section-title">服务未就绪</text>
+    <text class="muted">{{configError}}</text>
+  </view>
+</view>
+
 <view class="page-container" wx:if="{{summary}}">
   <view class="status-row">
     <text class="pill pill-primary">{{workModeLabel}}</text>
-    <text class="pill" wx:if="{{partner}}">与{{partner.nickname}}共享 {{partner.sharedKeys.length}} 项</text>
+    <text class="pill" wx:if="{{partner}}">与{{partner.nickname}}共享 {{partner.sharedKeys.length}}/6 项</text>
     <text class="pill pill-accent" wx:if="{{canUndo}}" bindtap="onUndo">撤销上一步</text>
+  </view>
+
+  <!-- 醒目的一句话快速记录卡（主推手机键盘自带语音 + 规则解析 + 可选 WechatSI 增强） -->
+  <view class="card quick-voice-card">
+    <view class="qv-head">
+      <text class="section-title qv-title">一句话快速记录</text>
+      <text class="pill pill-primary">支持手机键盘语音</text>
+    </view>
+    <text class="muted qv-hint">点开输入框，直接用手机键盘自带语音说话（微信键盘 / 搜狗 / 讯飞输入法），一句话自动识别多项数据</text>
+
+    <view class="qv-input-row">
+      <input
+        class="qv-input"
+        placeholder="试试说：体重95.8公斤喝水500毫升"
+        value="{{quickText}}"
+        confirm-type="done"
+        bindinput="onQuickInput"
+        bindconfirm="onQuickParse"
+      />
+      <view class="qv-submit" bindtap="onQuickParse">{{quickParsing ? '解析中' : '解析'}}</view>
+    </view>
+
+    <view class="qv-examples">
+      <view
+        class="qv-chip"
+        wx:for="{{quickExamples}}"
+        wx:key="*this"
+        data-text="{{item}}"
+        bindtap="onTapQuickExample"
+      >
+        {{item}}
+      </view>
+    </view>
+
+    <view class="qv-footer-row">
+      <text class="muted" wx:if="{{quickTip}}">{{quickTip}}</text>
+      <text class="qv-si-link" wx:if="{{speechAvailable}}" bindtap="onOpenVoice">🎙 也可使用微信同声传译按住说话</text>
+      <text class="muted qv-clear" wx:if="{{quickText || quickParseResult}}" bindtap="onClearQuickInput">清空</text>
+    </view>
+
+    <record-confirm-card
+      wx:if="{{quickParseResult}}"
+      result="{{quickParseResult}}"
+      bind:saved="onQuickSaved"
+      bind:cleared="onClearQuickInput"
+    />
   </view>
 
   <view class="card hero-card">
@@ -50,11 +103,11 @@
   </view>
 
   <view class="quick-grid">
-    <view class="quick-btn" bindtap="onOpenVoice">记录体重</view>
+    <view class="quick-btn" bindtap="onOpenBackfill">手动补录</view>
     <view class="quick-btn" data-ml="250" bindtap="onQuickWater">+250ml 水</view>
     <view class="quick-btn" data-ml="500" bindtap="onQuickWater">+500ml 水</view>
     <view class="quick-btn" bindtap="onOpenVoice">记运动/饮食</view>
-    <view class="quick-btn" bindtap="onOpenImage">上传截图</view>
+    <view class="quick-btn" bindtap="onMarkNotWorn">没戴手表</view>
     <view class="quick-btn" data-mode="wfh" bindtap="onSetWorkMode">居家办公</view>
     <view class="quick-btn" data-mode="office" bindtap="onSetWorkMode">办公室</view>
     <view class="quick-btn" data-mode="rest" bindtap="onSetWorkMode">休息日</view>
@@ -71,13 +124,45 @@
   </view>
 
   <view class="card">
-    <text class="section-title">今日已完成记录（{{summary.records.length}}）</text>
-    <view class="rec-row" wx:for="{{summary.records}}" wx:key="recordId">
-      <text class="muted">{{item.localDate}}</text>
-      <text class="rec-val">{{item.displayValue || item.value}}</text>
+    <text class="section-title">今日已完成记录（{{todayRecords.length}}）</text>
+    <view class="muted" wx:if="{{todayRecords.length === 0}}">今日暂无记录，可用上方输入框或手动补录添加。</view>
+    <view class="rec-row" wx:for="{{todayRecords}}" wx:key="recordId">
+      <view class="rec-info">
+        <text class="rec-val">{{item.metricLabel}} · {{item.displayValue || item.value}}</text>
+        <text class="muted">{{item.localDate}}</text>
+      </view>
+      <view class="rec-actions">
+        <text class="rec-act edit" wx:if="{{item.canEdit}}" data-id="{{item.recordId}}" bindtap="onOpenEditRecord">修改</text>
+        <text class="rec-act del" data-id="{{item.recordId}}" bindtap="onDeleteRecord">删除</text>
+      </view>
+    </view>
+  </view>
+
+  <view class="card">
+    <text class="muted">说明：两人好为个人与夫妻日常运动、体重、饮水及作息记录工具，帮助温柔坚持好习惯。</text>
+  </view>
+</view>
+
+<!-- 今日记录编辑弹窗 -->
+<view wx:if="{{editModalOpen && editingRecord}}" class="edit-mask" bindtap="onCloseEditModal">
+  <view class="edit-dialog" catchtap="noop">
+    <text class="section-title">修改{{editingRecord.metricLabel}}</text>
+    <text class="muted edit-sub">记录日期：{{editingRecord.localDate}}（{{editUnitHint}}）</text>
+    <input
+      class="edit-input"
+      value="{{editInputValue}}"
+      placeholder="请输入修改后的值"
+      bindinput="onEditInput"
+    />
+    <view class="edit-btns">
+      <button class="edit-btn-cancel" bindtap="onCloseEditModal">取消</button>
+      <button class="edit-btn-save" disabled="{{editSaving}}" bindtap="onSaveEditRecord">
+        {{editSaving ? '保存中…' : '保存修改'}}
+      </button>
     </view>
   </view>
 </view>
 
 <voice-recorder-sheet />
-<image-import-sheet />
+<manual-backfill-sheet />
+<privacy-popup />

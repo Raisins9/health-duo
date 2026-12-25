@@ -1,11 +1,16 @@
 <nav-header subtitle="我们" title="彼此陪伴的小空间" />
 <view class="page-container">
+  <view class="card" wx:if="{{configError}}">
+    <text class="section-title">服务未就绪</text>
+    <text class="muted">{{configError}}</text>
+  </view>
+
   <view class="card" wx:if="{{partner}}">
     <view class="partner-head">
       <text class="p-emoji">{{partner.avatarEmoji}}</text>
       <view>
         <text class="p-name">{{partner.nickname}}</text>
-        <text class="muted">授权共享 {{partner.sharedKeys.length}} 项（只读）</text>
+        <text class="muted">授权共享 {{partner.sharedKeys.length}}/6 项（只读）</text>
       </view>
     </view>
     <view class="p-grid">
@@ -19,10 +24,43 @@
     </view>
   </view>
 
-  <view class="card" wx:if="{{!partner}}">
+  <view class="card" wx:if="{{!partner && !configError}}">
     <text class="p-name">尚未绑定伴侣</text>
-    <button bindtap="onCreateInvite">生成15分钟一次性邀请码</button>
-    <text wx:if="{{inviteCode}}">邀请码：{{inviteCode}}</text>
+    <text class="muted">仅支持一对夫妻（最多 2 人），默认 6 项共享权限全部关闭。</text>
+    <button class="invite-btn" bindtap="onCreateInvite">生成 15 分钟一次性邀请码</button>
+    <text class="code-box" wx:if="{{inviteCode}}">邀请码：{{inviteCode}}</text>
+
+    <view class="join-row">
+      <input
+        class="join-input"
+        type="number"
+        maxlength="6"
+        placeholder="输入伴侣的 6 位邀请码"
+        value="{{inviteInput}}"
+        bindinput="onInviteInput"
+      />
+      <button class="join-btn" bindtap="onAcceptInvite">加入家庭</button>
+    </view>
+  </view>
+
+  <view class="card" wx:if="{{achievements}}">
+    <text class="section-title">双人陪伴徽章（不做排名）</text>
+    <view class="badge-grid">
+      <view class="badge-item {{item.unlocked ? 'unlocked' : ''}}" wx:for="{{achievements.couple}}" wx:key="id">
+        <text class="badge-icon">{{item.icon}}</text>
+        <text class="badge-title">{{item.title}}</text>
+        <text class="muted">{{item.unlocked ? '已点亮' : item.current + '/' + item.target + item.unit}}</text>
+        <text class="badge-hint" wx:if="{{item.hint}}">{{item.hint}}</text>
+      </view>
+    </view>
+    <text class="muted">{{achievements.noRankingNotice}}</text>
+  </view>
+
+  <view class="card" wx:if="{{encouragements.length > 0}}">
+    <text class="section-title">彼此的温暖鼓励</text>
+    <view class="ch-item" wx:for="{{encouragements}}" wx:key="id">
+      <text class="ch-title">{{item.emoji}} {{item.text}}</text>
+    </view>
   </view>
 
   <view class="card" wx:if="{{family}}">
@@ -31,6 +69,8 @@
       <text class="ch-title">{{item.title}}</text>
       <text class="muted">我 {{item.progressSelf}}/{{item.targetValue}} {{item.unit}} · 伴侣 {{item.progressPartner}}/{{item.targetValue}} {{item.unit}}</text>
     </view>
+    <view class="unbind-btn" bindtap="onUnbind">解除家庭绑定（即时撤销全部共享）</view>
   </view>
 </view>
 <voice-recorder-sheet />
+<privacy-popup />

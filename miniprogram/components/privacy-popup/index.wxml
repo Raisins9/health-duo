@@ -1,0 +1,19 @@
+<view wx:if="{{visible}}" class="privacy-mask" catchtap="noop">
+  <view class="privacy-dialog">
+    <text class="privacy-title">用户隐私保护提示</text>
+    <text class="privacy-desc">在你使用语音输入或复制数据备份前，请先阅读并同意</text>
+    <text class="privacy-link" bindtap="onOpenContract">《两人好小程序隐私保护指引》</text>
+    <text class="privacy-desc">。你的日常健康记录默认仅本人可见，所有伴侣共享开关默认关闭。</text>
+    <view class="privacy-actions">
+      <button class="privacy-btn-cancel" bindtap="onDisagree">暂不同意</button>
+      <button
+        id="privacy-agree-btn"
+        class="privacy-btn-ok"
+        open-type="agreePrivacyAuthorization"
+        bindagreeprivacyauthorization="onAgree"
+      >
+        同意并继续
+      </button>
+    </view>
+  </view>
+</view>

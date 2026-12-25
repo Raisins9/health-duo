@@ -47,3 +47,55 @@ export function buildImageFingerprint(rawContent: string, imageType: string, loc
   const normalized = rawContent.replace(/\s+/g, ' ').trim().toLowerCase();
   return `img_${computeSimpleHash(`${imageType}|${localDate ?? ''}|${normalized}`)}`;
 }
+
+/**
+ * Derive a stable, non-reversible public user ID from a WeChat OPENID.
+ * Never expose raw OPENID to clients or partners.
+ */
+export function derivePublicUserId(openId: string): string {
+  return `usr_${computeSimpleHash(`health_duo_uid_v1|${openId}`)}`;
+}
+
+export type TempStorageFolder = 'tmp_audio' | 'tmp_images';
+
+/**
+ * Build a user-isolated CloudBase storage path for temporary media uploads.
+ */
+export function buildUserTempCloudPath(
+  publicUserId: string,
+  folder: TempStorageFolder,
+  ext: string,
+): string {
+  const safeUser = publicUserId.replace(/[^a-zA-Z0-9_-]/g, '');
+  const safeExt = ext.replace(/[^a-zA-Z0-9]/g, '').toLowerCase() || (folder === 'tmp_audio' ? 'mp3' : 'jpg');
+  const rand = Math.random().toString(36).slice(2, 10);
+  return `${folder}/${safeUser}/${Date.now()}_${rand}.${safeExt}`;
+}
+
+/**
+ * Verify that a CloudBase fileID belongs strictly to the authenticated user's temp directory.
+ * Prevents cross-user IDOR file read/delete attacks.
+ */
+export function isOwnedTempFileId(
+  fileID: string,
+  openId: string,
+  folder: TempStorageFolder,
+): boolean {
+  if (typeof fileID !== 'string' || !fileID.startsWith('cloud://')) return false;
+  const match = /^cloud:\/\/[^/]+\/(.+)$/.exec(fileID);
+  if (!match) return false;
+  const objectPath = match[1];
+  if (
+    !objectPath ||
+    objectPath.includes('..') ||
+    objectPath.includes('//') ||
+    objectPath.includes('\\') ||
+    /[?#\s]/.test(objectPath)
+  ) {
+    return false;
+  }
+  const expectedPrefix = `${folder}/${derivePublicUserId(openId)}/`;
+  if (!objectPath.startsWith(expectedPrefix)) return false;
+  const filename = objectPath.slice(expectedPrefix.length);
+  return filename.length > 0 && !filename.includes('/');
+}
