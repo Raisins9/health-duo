@@ -14,9 +14,7 @@ import {
 } from './unitConverter';
 import { METRIC_META_MAP } from '../schema/jsonSchema';
 import type {
-  BloodPressureValue,
   HealthRecord,
-  LabValue,
   MealValue,
   MetricType,
   ParseHealthResult,
@@ -26,9 +24,8 @@ import type {
   WorkMode,
   WorkoutValue,
 } from '../schema/types';
-import { DEFAULT_TIMEZONE } from '../utils/time';
+import { DEFAULT_TIMEZONE, addDaysToLocalDate, formatLocalDate } from '../utils/time';
 import { generateId } from '../utils/idempotency';
-import { evaluateLabStatus } from '../validation/recordValidator';
 
 export interface RuleParseOptions {
   referenceDate?: Date;
@@ -37,15 +34,15 @@ export interface RuleParseOptions {
   recentRecords?: HealthRecord[];
 }
 
-const STRENGTH_KEYWORDS = ['练背', '练胸', '练腿', '练肩', '练手臂', '力量训练', '举铁', '深蹲', '硬拉', '卧推', '哑铃', '引体向上', '核心训练', '器械'];
-const CARDIO_KEYWORDS = ['椭圆机', '跑步', '慢跑', '快走', '骑车', '动感单车', '游泳', '划船机', '跳绳', '爬楼', '爬坡', '有氧'];
-const OUTDOOR_KEYWORDS = ['散步', '遛弯', '徒步', '爬山', '骑行', '户外', '公园走'];
+const STRENGTH_KEYWORDS = [
+  '练背', '练胸', '练腿', '练肩', '练手臂', '力量训练', '举铁', '深蹲', '硬拉', '卧推', '哑铃', '引体向上', '核心训练', '器械', '健身',
+];
+const CARDIO_KEYWORDS = [
+  '椭圆机', '跑步', '慢跑', '快走', '骑车', '动感单车', '游泳', '划船机', '跳绳', '爬楼', '爬坡', '有氧', '瑜伽', '普拉提', '羽毛球',
+];
+const OUTDOOR_KEYWORDS = ['散步', '遛弯', '走路', '徒步', '爬山', '骑行', '户外', '公园走'];
 
 function formatCandidateDisplay(metricType: MetricType, value: unknown, unit: string): string {
-  if (metricType === 'blood_pressure') {
-    const bp = value as BloodPressureValue;
-    return `${bp.systolic}/${bp.diastolic} mmHg`;
-  }
   if (metricType === 'sleep') {
     const sl = value as SleepValue;
     const h = Math.floor(sl.durationMinutes / 60);
@@ -66,73 +63,9 @@ function formatCandidateDisplay(metricType: MetricType, value: unknown, unit: st
   }
   if (metricType.startsWith('meal_')) {
     const meal = value as MealValue;
-    return `${meal.items.join('、')}${meal.estimatedCalories ? `（约 ${meal.estimatedCalories} kcal，估算值）` : ''}`;
-  }
-  if (metricType.startsWith('lab_')) {
-    const lab = value as LabValue;
-    return `${lab.numericValue ?? lab.textValue ?? ''} ${lab.unit}`.trim();
+    return meal.items.join('、');
   }
   return `${value}${unit ? ` ${unit}` : ''}`;
-}
-
-function makeFoodEstimate(items: string[]): { calories: number; protein: number; fat: number; carbs: number; incomplete: boolean } {
-  const dict: Record<string, [number, number, number, number]> = {
-    鸡蛋: [75, 6.5, 5, 0.5],
-    牛奶: [130, 7, 7, 10],
-    猪脚饭: [680, 28, 32, 70],
-    板烧鸡腿堡: [430, 24, 17, 45],
-    鸡腿堡: [430, 24, 17, 45],
-    麦当劳: [0, 0, 0, 0],
-    米饭: [230, 4.5, 0.5, 50],
-    燕麦: [150, 5, 2.5, 27],
-    牛肉: [200, 26, 10, 0],
-    鸡胸肉: [165, 31, 3.5, 0],
-    沙拉: [120, 4, 7, 10],
-    酸奶: [110, 5, 3.5, 14],
-    香蕉: [95, 1, 0.3, 24],
-    面包: [160, 5, 3, 28],
-    咖啡: [15, 0.3, 0, 3],
-    拿铁: [140, 7, 6, 12],
-    面条: [320, 10, 3, 62],
-    饺子: [380, 14, 14, 48],
-  };
-
-  let totalCal = 0;
-  let totalP = 0;
-  let totalF = 0;
-  let totalC = 0;
-  let matched = 0;
-
-  for (const rawItem of items) {
-    let multiplier = 1;
-    const qtyMatch = rawItem.match(/([一二两三四五\d]+)(?:个|杯|碗|份|片|根)/);
-    if (qtyMatch) {
-      const q = parseChineseNumber(qtyMatch[1]);
-      if (q !== null && q > 0 && q <= 10) multiplier = q;
-    }
-    let itemMatched = false;
-    for (const [kw, macros] of Object.entries(dict)) {
-      if (rawItem.includes(kw) && macros[0] > 0) {
-        totalCal += macros[0] * multiplier;
-        totalP += macros[1] * multiplier;
-        totalF += macros[2] * multiplier;
-        totalC += macros[3] * multiplier;
-        itemMatched = true;
-      }
-    }
-    if (itemMatched) matched++;
-  }
-
-  if (matched === 0) {
-    return { calories: 0, protein: 0, fat: 0, carbs: 0, incomplete: true };
-  }
-  return {
-    calories: Math.round(totalCal),
-    protein: Math.round(totalP),
-    fat: Math.round(totalF),
-    carbs: Math.round(totalC),
-    incomplete: matched < items.length,
-  };
 }
 
 function attachModifyDiff(
@@ -291,9 +224,10 @@ export function parseHealthInputRuleBased(
           const prevWeight = options.recentRecords
             ?.filter((r) => !r.deleted && r.metricType === 'weight')
             .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt))[0];
-          const valKg = prevWeight && typeof prevWeight.value === 'number' && Math.abs(prevWeight.value - num) < 25
-            ? roundTo(num, 2)
-            : inferWeightUnitAmbiguity(num, false).valueKg;
+          const valKg =
+            prevWeight && typeof prevWeight.value === 'number' && Math.abs(prevWeight.value - num) < 25
+              ? roundTo(num, 2)
+              : inferWeightUnitAmbiguity(num, false).valueKg;
           pushCandidate({
             intent: 'modify_last',
             metricType: 'weight',
@@ -322,6 +256,7 @@ export function parseHealthInputRuleBased(
             lowConfidenceReason: amb.ambiguityQuestion,
             ambiguityQuestion: amb.ambiguityQuestion,
             ambiguityUnitOptions: amb.ambiguityUnitOptions,
+            ambiguityOriginalValue: amb.ambiguityUnitOptions ? num : undefined,
           });
         }
       }
@@ -363,7 +298,6 @@ export function parseHealthInputRuleBased(
     if (num !== null && num > 0) {
       const converted = convertVolumeToMl(num, wm[2]);
       let entryMode = detectWaterEntryMode(text);
-      // Plain "喝水两升" without "又/再/刚刚" is typically a daily cumulative statement
       if (converted.valueMl >= 1000 && !/(又喝|再喝|刚喝|刚刚)/.test(text)) {
         entryMode = 'cumulative';
       }
@@ -424,7 +358,7 @@ export function parseHealthInputRuleBased(
   const hrMatch = text.match(new RegExp(`(?:静息心率|心率)[是 ]*(${CN_NUM_PATTERN})`, 'i'));
   if (hrMatch) {
     const val = parseChineseNumber(hrMatch[1]);
-    if (val !== null && val >= 30 && val <= 180) {
+    if (val !== null && val >= 30 && val <= 140) {
       pushCandidate({
         intent: 'create',
         metricType: 'resting_hr',
@@ -450,7 +384,6 @@ export function parseHealthInputRuleBased(
     const mins = parseDurationToMinutes(durationMatch[1]);
     if (mins === null || mins < 1 || mins > 600) continue;
 
-    // Avoid matching sleep sentence
     if (/睡|起床/.test(clause)) continue;
 
     let matchedKw: string | undefined;
@@ -486,7 +419,7 @@ export function parseHealthInputRuleBased(
       const value: WorkoutValue = {
         activityName: matchedKw,
         durationMinutes: mins,
-        intensity: metricType === 'strength_training' ? 'moderate' : 'moderate',
+        intensity: 'moderate',
       };
       pushCandidate({
         intent: 'create',
@@ -503,17 +436,45 @@ export function parseHealthInputRuleBased(
     }
   }
 
-  // 8. Cross-midnight sleep: "昨晚十二点半睡的，早上八点起床"
+  // 8. Cross-midnight sleep: "昨晚十二点半睡的，早上八点起床" / "昨晚十一点睡七点起" / "前天晚上11点睡的，昨天早上7点起床"
   const sleepRangeMatch = text.match(
     new RegExp(
-      `(昨晚|晚上|夜里|凌晨)?\\s*(${CN_NUM_PATTERN})点(半|一刻|三刻|${CN_NUM_PATTERN}分?)?\\s*(?:睡的|睡觉|入睡)[，,、 ]*(?:今天|今早)?(早上|早晨|上午|中午)?\\s*(${CN_NUM_PATTERN})点(半|一刻|三刻|${CN_NUM_PATTERN}分?)?\\s*(?:起床|醒|醒来)`,
+      `(大前天晚上|前天晚上|前晚|昨天晚上|昨晚|晚上|夜里|半夜|凌晨)?\\s*(${CN_NUM_PATTERN})(?:点(半|一刻|三刻|${CN_NUM_PATTERN}分?)?|[:：](\\d{1,2}))\\s*(?:睡的|睡觉|入睡|睡)[，,、 ]*(大前天|前天|昨天|昨日|今天|今早)?(早上|早晨|上午|中午)?\\s*(${CN_NUM_PATTERN})(?:点(半|一刻|三刻|${CN_NUM_PATTERN}分?)?|[:：](\\d{1,2}))\\s*(?:起床|醒来|醒|起)`,
     ),
   );
   if (sleepRangeMatch) {
-    const bed = normalizeChineseClockTime(sleepRangeMatch[2], sleepRangeMatch[3], sleepRangeMatch[1] || '昨晚');
-    const wake = normalizeChineseClockTime(sleepRangeMatch[5], sleepRangeMatch[6], sleepRangeMatch[4] || '早上');
+    const bedPeriod = sleepRangeMatch[1] || '昨晚';
+    const bedHourRaw = sleepRangeMatch[2];
+    const bedMinRaw = sleepRangeMatch[3] || sleepRangeMatch[4];
+    const wakeDayPrefix = sleepRangeMatch[5] || '';
+    const wakePeriod = sleepRangeMatch[6] || '早上';
+    const wakeHourRaw = sleepRangeMatch[7];
+    const wakeMinRaw = sleepRangeMatch[8] || sleepRangeMatch[9];
+
+    const bed = normalizeChineseClockTime(bedHourRaw, bedMinRaw, bedPeriod);
+    const wake = normalizeChineseClockTime(wakeHourRaw, wakeMinRaw, wakePeriod);
     if (bed && wake) {
       const sleepCalc = calculateCrossMidnightSleep(bed.hour, bed.minute, wake.hour, wake.minute);
+      const todayDate = formatLocalDate(referenceDate, timeZone);
+      let sleepLocalDate = todayDate;
+      if (wakeDayPrefix === '大前天') {
+        sleepLocalDate = addDaysToLocalDate(todayDate, -3);
+      } else if (wakeDayPrefix === '前天') {
+        sleepLocalDate = addDaysToLocalDate(todayDate, -2);
+      } else if (wakeDayPrefix === '昨天' || wakeDayPrefix === '昨日') {
+        sleepLocalDate = addDaysToLocalDate(todayDate, -1);
+      } else if (wakeDayPrefix === '今天' || wakeDayPrefix === '今早') {
+        sleepLocalDate = todayDate;
+      } else if (bedPeriod.includes('大前天')) {
+        sleepLocalDate = addDaysToLocalDate(todayDate, -2);
+      } else if (bedPeriod.includes('前天') || bedPeriod.includes('前晚')) {
+        sleepLocalDate = addDaysToLocalDate(todayDate, -1);
+      } else if (bedPeriod.includes('昨晚') || bedPeriod.includes('昨天')) {
+        sleepLocalDate = todayDate;
+      } else if (/(\d{4}[-年/]\d{1,2}[-月/]\d{1,2})|(\d{1,2}月\d{1,2}[日号])/.test(text)) {
+        sleepLocalDate = resolvedDate.localDate;
+      }
+
       const sleepVal: SleepValue = {
         durationMinutes: sleepCalc.durationMinutes,
         bedTime: sleepCalc.bedTime,
@@ -528,11 +489,11 @@ export function parseHealthInputRuleBased(
         label: '睡眠（卧床时长）',
         value: sleepVal,
         unit: '分钟',
-        localDate: resolveRelativeDate('今天', referenceDate, timeZone).localDate,
+        localDate: sleepLocalDate,
         entryMode: 'point',
         confidence: 0.93,
         needsConfirmation: true,
-        measurementSource: '口述入睡/起床时间（未含手表分期，标记为卧床时长）',
+        measurementSource: '口述入睡/起床时间（标记为卧床时长）',
       });
     }
   } else if (/睡/.test(text) && !/没睡/.test(text)) {
@@ -542,6 +503,12 @@ export function parseHealthInputRuleBased(
     if (directSleepMatch) {
       const mins = parseDurationToMinutes(directSleepMatch[1]);
       if (mins && mins >= 10 && mins <= 1200) {
+        const todayDate = formatLocalDate(referenceDate, timeZone);
+        const directDate = /前晚|前天晚上/.test(text)
+          ? addDaysToLocalDate(todayDate, -1)
+          : /昨晚|昨天晚上/.test(text)
+            ? todayDate
+            : resolvedDate.localDate;
         pushCandidate({
           intent: 'create',
           metricType: 'sleep',
@@ -549,7 +516,7 @@ export function parseHealthInputRuleBased(
           label: '睡眠（卧床时长）',
           value: { durationMinutes: mins, sleepKind: 'in_bed' } as SleepValue,
           unit: '分钟',
-          localDate: resolvedDate.localDate,
+          localDate: directDate,
           entryMode: 'point',
           confidence: 0.88,
           needsConfirmation: true,
@@ -558,86 +525,10 @@ export function parseHealthInputRuleBased(
     }
   }
 
-  // 9. Blood pressure: "血压一百二十八，七十八" or "血压 128/78"
-  const bpMatch = text.match(
-    new RegExp(`血压[是为 ]*(${CN_NUM_PATTERN})\\s*[/,，、和与 ]\\s*(${CN_NUM_PATTERN})`),
-  );
-  if (bpMatch) {
-    const sys = parseChineseNumber(bpMatch[1]);
-    const dia = parseChineseNumber(bpMatch[2]);
-    if (sys !== null && dia !== null) {
-      const systolic = Math.round(Math.max(sys, dia));
-      const diastolic = Math.round(Math.min(sys, dia));
-      const bpVal: BloodPressureValue = { systolic, diastolic };
-      pushCandidate({
-        intent: 'create',
-        metricType: 'blood_pressure',
-        category: 'body',
-        label: '血压',
-        value: bpVal,
-        unit: 'mmHg',
-        localDate: resolvedDate.localDate,
-        entryMode: 'point',
-        confidence: 0.94,
-        needsConfirmation: true,
-      });
-    }
-  }
-
-  // 10. Lab metrics: Uric acid ("今天尿酸五百五十一"), ALT, fasting glucose, HbA1c, etc.
-  const labPatterns: Array<{ regex: RegExp; metricType: MetricType; unit: string; name: string }> = [
-    { regex: new RegExp(`尿酸[是为 ]*(${CN_NUM_PATTERN})(?:\\s*(μmol/L|umol/L|微摩尔))?`, 'i'), metricType: 'lab_uric_acid', unit: 'μmol/L', name: '尿酸' },
-    { regex: new RegExp(`空腹血糖[是为 ]*(${CN_NUM_PATTERN})`), metricType: 'lab_fasting_glucose', unit: 'mmol/L', name: '空腹血糖' },
-    { regex: new RegExp(`(?:HbA1c|糖化血红蛋白)[是为 ]*(${CN_NUM_PATTERN})`, 'i'), metricType: 'lab_hba1c', unit: '%', name: 'HbA1c' },
-    { regex: new RegExp(`ALT[是为 ]*(${CN_NUM_PATTERN})`, 'i'), metricType: 'lab_alt', unit: 'U/L', name: 'ALT' },
-    { regex: new RegExp(`AST[是为 ]*(${CN_NUM_PATTERN})`, 'i'), metricType: 'lab_ast', unit: 'U/L', name: 'AST' },
-    { regex: new RegExp(`GGT[是为 ]*(${CN_NUM_PATTERN})`, 'i'), metricType: 'lab_ggt', unit: 'U/L', name: 'GGT' },
-    { regex: new RegExp(`甘油三酯[是为 ]*(${CN_NUM_PATTERN})`), metricType: 'lab_triglycerides', unit: 'mmol/L', name: '甘油三酯' },
-    { regex: new RegExp(`LDL[是为 ]*(${CN_NUM_PATTERN})`, 'i'), metricType: 'lab_ldl', unit: 'mmol/L', name: 'LDL' },
-    { regex: new RegExp(`HDL[是为 ]*(${CN_NUM_PATTERN})`, 'i'), metricType: 'lab_hdl', unit: 'mmol/L', name: 'HDL' },
-    { regex: new RegExp(`总胆固醇[是为 ]*(${CN_NUM_PATTERN})`), metricType: 'lab_total_cholesterol', unit: 'mmol/L', name: '总胆固醇' },
-    { regex: new RegExp(`肌酐[是为 ]*(${CN_NUM_PATTERN})`), metricType: 'lab_creatinine', unit: 'μmol/L', name: '肌酐' },
-  ];
-  for (const pat of labPatterns) {
-    const match = text.match(pat.regex);
-    if (match) {
-      const val = parseChineseNumber(match[1]);
-      if (val !== null) {
-        const meta = METRIC_META_MAP[pat.metricType];
-        let measurementSource = '自测/语音录入';
-        if (/体检|医院/.test(text)) measurementSource = '医院体检报告';
-        else if (/家用|仪器|尿酸仪|试纸/.test(text)) measurementSource = '家用便携仪';
-        const labValue: LabValue = {
-          indicatorName: pat.name,
-          numericValue: val,
-          unit: pat.unit,
-          referenceRange: meta.refText,
-          refMin: meta.refMin,
-          refMax: meta.refMax,
-          measurementSource,
-          status: evaluateLabStatus(pat.metricType, val, undefined, meta.refMin, meta.refMax),
-        };
-        pushCandidate({
-          intent: 'create',
-          metricType: pat.metricType,
-          category: 'lab',
-          label: pat.name,
-          value: labValue,
-          unit: pat.unit,
-          localDate: resolvedDate.localDate,
-          entryMode: 'point',
-          confidence: 0.9,
-          needsConfirmation: true,
-          measurementSource,
-        });
-      }
-    }
-  }
-
-  // 11. Meals: "今天早饭两个鸡蛋，一杯牛奶，中午吃了猪脚饭，晚饭麦当劳板烧鸡腿堡"
+  // 9. Meals (simple text journal, no calorie/macro estimation)
   const mealMarkers: Array<{ type: MealValue['mealType']; metricType: MetricType; label: string; regex: RegExp }> = [
     { type: 'breakfast', metricType: 'meal_breakfast', label: '早餐', regex: /(?:早饭|早餐|早上吃了?)/ },
-    { type: 'lunch', metricType: 'meal_lunch', label: '午餐', regex: /(?:午饭|午餐|中午吃了?|中午)/ },
+    { type: 'lunch', metricType: 'meal_lunch', label: '午餐', regex: /(?:午饭|午餐|中午吃了?)/ },
     { type: 'dinner', metricType: 'meal_dinner', label: '晚餐', regex: /(?:晚饭|晚餐|晚上吃了?)/ },
     { type: 'snack', metricType: 'meal_snack', label: '加餐', regex: /(?:加餐|夜宵|下午茶)/ },
   ];
@@ -657,7 +548,8 @@ export function parseHealthInputRuleBased(
     const end = i + 1 < foundMarkers.length ? foundMarkers[i + 1].index : text.length;
     const slice = text
       .slice(start, end)
-      .replace(/^[，,、。\s吃了]+/, '')
+      .replace(/^[，,、。\s]+/, '')
+      .replace(/^(?:吃了?)/, '')
       .replace(/[，,、。\s]+$/, '')
       .trim();
 
@@ -668,17 +560,10 @@ export function parseHealthInputRuleBased(
       .filter((s) => s.length > 0 && !/^(今天|昨晚|昨天|走了|喝水|练)/.test(s));
 
     if (items.length === 0) continue;
-    const est = makeFoodEstimate(items);
     const mealValue: MealValue = {
       mealType: cur.marker.type,
       items,
       rawText: slice,
-      estimatedCalories: est.calories > 0 ? est.calories : undefined,
-      proteinG: est.protein > 0 ? est.protein : undefined,
-      fatG: est.fat > 0 ? est.fat : undefined,
-      carbsG: est.carbs > 0 ? est.carbs : undefined,
-      isEstimated: true,
-      portionIncomplete: est.incomplete,
     };
 
     pushCandidate({
@@ -690,11 +575,8 @@ export function parseHealthInputRuleBased(
       unit: '餐',
       localDate: resolvedDate.localDate,
       entryMode: 'point',
-      confidence: est.incomplete ? 0.72 : 0.85,
+      confidence: 0.9,
       needsConfirmation: true,
-      lowConfidenceReason: est.incomplete
-        ? '部分食物份量或营养数据不足，仅保留食物名称，热量标为估算值'
-        : '饮食热量与营养素均为参考估算值，可按实际调整',
     });
   }
 
@@ -705,7 +587,7 @@ export function parseHealthInputRuleBased(
       engine: 'rule',
       timezone: timeZone,
       candidates: [],
-      warnings: ['暂未从这句话中识别到明确的健康数值或事件，你可以补充单位或手动选择指标。'],
+      warnings: ['暂未从这句话中识别到明确的健康数值或事件，你可以补充单位或换种说法（如“今天体重70公斤”“走了8000步”）。'],
       ambiguityPrompts: [],
       unauthorizedBlocked: false,
     };

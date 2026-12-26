@@ -15,23 +15,32 @@ const FUNCTIONS = [
   'auth',
   'family',
   'healthRecord',
-  'speechToText',
   'parseHealthInput',
-  'recognizeImage',
   'statistics',
   'report',
   'export',
 ];
 
-function copyDirRecursive(src, dest) {
+function copyDirRecursive(src, dest, excludeDirs = new Set()) {
   fs.mkdirSync(dest, { recursive: true });
   for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
+    if (entry.isDirectory() && excludeDirs.has(entry.name)) {
+      continue;
+    }
     const srcPath = path.join(src, entry.name);
     const destPath = path.join(dest, entry.name);
     if (entry.isDirectory()) {
-      copyDirRecursive(srcPath, destPath);
+      copyDirRecursive(srcPath, destPath, excludeDirs);
     } else if (entry.name.endsWith('.ts')) {
-      fs.copyFileSync(srcPath, destPath);
+      let content = fs.readFileSync(srcPath, 'utf8');
+      if (src === SHARED_SRC && entry.name === 'index.ts' && excludeDirs.has('mock')) {
+        // Strip mock re-exports so production Mini Program builds never bundle synthetic data
+        content = content
+          .split('\n')
+          .filter((line) => !line.includes('./mock/'))
+          .join('\n');
+      }
+      fs.writeFileSync(destPath, content, 'utf8');
     }
   }
 }
@@ -40,8 +49,12 @@ async function syncSharedToMiniprogram() {
   if (fs.existsSync(MINIPROGRAM_SHARED_DEST)) {
     fs.rmSync(MINIPROGRAM_SHARED_DEST, { recursive: true, force: true });
   }
-  copyDirRecursive(SHARED_SRC, MINIPROGRAM_SHARED_DEST);
-  console.log(`[sync-shared] Copied shared/ -> miniprogram/shared/`);
+  const includeDevMock = process.env.HEALTH_DUO_ENABLE_DEV_MOCK === '1';
+  const excludeDirs = includeDevMock ? new Set() : new Set(['mock']);
+  copyDirRecursive(SHARED_SRC, MINIPROGRAM_SHARED_DEST, excludeDirs);
+  console.log(
+    `[sync-shared] Copied shared/ -> miniprogram/shared/ (mock excluded: ${!includeDevMock})`,
+  );
 }
 
 async function bundleCloudFunctions() {

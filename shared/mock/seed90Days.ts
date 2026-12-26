@@ -2,7 +2,6 @@ import type {
   EncouragementMessage,
   FamilySpace,
   HealthRecord,
-  LabValue,
   MealValue,
   ReminderItem,
   SleepValue,
@@ -10,7 +9,6 @@ import type {
   WorkMode,
   WorkoutValue,
 } from '../schema/types';
-import { METRIC_META_MAP } from '../schema/jsonSchema';
 import { buildIdempotencyKey } from '../utils/idempotency';
 import {
   DEFAULT_TIMEZONE,
@@ -19,7 +17,6 @@ import {
   formatLocalDate,
   getWeekdayIndex,
 } from '../utils/time';
-import { evaluateLabStatus } from '../validation/recordValidator';
 
 export const DEMO_USER_LIN_ID = 'user_lin_shen';
 export const DEMO_USER_SU_ID = 'user_su_qing';
@@ -54,9 +51,6 @@ export function createSeedState(anchorDate: Date = new Date()): {
       heightCm: 178,
       timezone: DEFAULT_TIMEZONE,
       workScheduleNote: '周一、周三、周四居家办公；周二、周五办公室办公',
-      aiEnabled: true,
-      aiMonthlyQuota: 120,
-      aiUsedThisMonth: 14,
       sharePermissions: {
         goals: true,
         steps: true,
@@ -64,7 +58,6 @@ export function createSeedState(anchorDate: Date = new Date()): {
         sleep: true,
         weight: false,
         diet: false,
-        labs: false,
       },
       goals: {
         targetWeightKg: 82,
@@ -76,7 +69,6 @@ export function createSeedState(anchorDate: Date = new Date()): {
         weeklyWorkouts: 3,
         weeklyCardioMinutes: 120,
         dailySleepMinutes: 450,
-        reviewReminderDays: 90,
       },
       dataVersion: 1,
       createdAt: buildIsoWithTimezone(addDaysToLocalDate(todayDate, -90), '08:00'),
@@ -91,9 +83,6 @@ export function createSeedState(anchorDate: Date = new Date()): {
       heightCm: 164,
       timezone: DEFAULT_TIMEZONE,
       workScheduleNote: '工作日办公室通勤，傍晚偶尔瑜伽/散步',
-      aiEnabled: true,
-      aiMonthlyQuota: 120,
-      aiUsedThisMonth: 9,
       sharePermissions: {
         goals: true,
         steps: true,
@@ -101,7 +90,6 @@ export function createSeedState(anchorDate: Date = new Date()): {
         sleep: true,
         weight: false, // Default private!
         diet: false,
-        labs: false,
       },
       goals: {
         targetWeightKg: 54,
@@ -113,7 +101,6 @@ export function createSeedState(anchorDate: Date = new Date()): {
         weeklyWorkouts: 3,
         weeklyCardioMinutes: 100,
         dailySleepMinutes: 465,
-        reviewReminderDays: 180,
       },
       dataVersion: 1,
       createdAt: buildIsoWithTimezone(addDaysToLocalDate(todayDate, -90), '08:00'),
@@ -200,7 +187,7 @@ export function createSeedState(anchorDate: Date = new Date()): {
     // Resting HR most days
     if (dayIndex % 6 !== 3) {
       const rhr = Math.round(69 - (dayIndex / 89) * 3 + (rand() - 0.5) * 4);
-      push(DEMO_USER_LIN_ID, localDate, '08:00', 'resting_hr', 'body', rhr, 'bpm', 'point', `${rhr} bpm`, 'image_ocr');
+      push(DEMO_USER_LIN_ID, localDate, '08:00', 'resting_hr', 'body', rhr, 'bpm', 'point', `${rhr} bpm`, 'manual');
     }
 
     // 4 unworn watch days in the 90-day span (must be excluded from low-activity averages!)
@@ -212,8 +199,8 @@ export function createSeedState(anchorDate: Date = new Date()): {
       const baseSteps = linMode === 'wfh' ? 4250 : linMode === 'office' ? 7650 : 6850;
       const steps = isToday ? 4860 : Math.max(1800, Math.round(baseSteps + (rand() - 0.5) * 2100));
       const activeEnergy = isToday ? 295 : Math.max(140, Math.round(steps * 0.056 + (rand() - 0.5) * 65));
-      push(DEMO_USER_LIN_ID, localDate, '21:30', 'steps', 'exercise', steps, '步', 'cumulative', `${steps.toLocaleString()} 步`, 'image_ocr');
-      push(DEMO_USER_LIN_ID, localDate, '21:30', 'active_energy', 'exercise', activeEnergy, 'kcal', 'cumulative', `${activeEnergy} kcal`, 'image_ocr');
+      push(DEMO_USER_LIN_ID, localDate, '21:30', 'steps', 'exercise', steps, '步', 'cumulative', `${steps.toLocaleString()} 步`, 'manual');
+      push(DEMO_USER_LIN_ID, localDate, '21:30', 'active_energy', 'exercise', activeEnergy, 'kcal', 'cumulative', `${activeEnergy} kcal`, 'manual');
     }
 
     // Workouts: Strength 2x/week (Tue/Thu), Cardio 1-2x/week (Sat)
@@ -272,18 +259,13 @@ export function createSeedState(anchorDate: Date = new Date()): {
       );
     }
 
-    // Meals for today
+    // Meals for today (simple text journal, no calorie estimation)
     if (isToday) {
       const bf: MealValue = {
         mealType: 'breakfast',
         items: ['2个鸡蛋', '1杯牛奶', '全麦吐司'],
-        estimatedCalories: 410,
-        proteinG: 23,
-        fatG: 16,
-        carbsG: 38,
-        isEstimated: true,
       };
-      push(DEMO_USER_LIN_ID, localDate, '08:25', 'meal_breakfast', 'diet', bf, '餐', 'point', '2个鸡蛋、1杯牛奶、全麦吐司（约 410 kcal，估算值）', 'voice_rule');
+      push(DEMO_USER_LIN_ID, localDate, '08:25', 'meal_breakfast', 'diet', bf, '餐', 'point', '2个鸡蛋、1杯牛奶、全麦吐司', 'voice_rule');
     }
 
     // ===== 苏晴 (Su Qing) =====
@@ -317,64 +299,6 @@ export function createSeedState(anchorDate: Date = new Date()): {
     const suSleepMins = isToday ? 462 : Math.round(430 + rand() * 70);
     push(DEMO_USER_SU_ID, localDate, '07:20', 'sleep', 'lifestyle', { durationMinutes: suSleepMins, bedTime: '23:25', wakeTime: '07:07', sleepKind: 'actual_sleep', crossMidnight: true } as SleepValue, '分钟', 'point', `${Math.floor(suSleepMins / 60)}小时${suSleepMins % 60}分`);
   }
-
-  // ===== Synthetic Checkup Lab Records (Two periods for historical comparison, NO real personal data) =====
-  const lab1Date = addDaysToLocalDate(todayDate, -78);
-  const lab2Date = addDaysToLocalDate(todayDate, -12);
-  const labEntries: Array<[HealthRecord['metricType'], string, number | string | undefined, number | string | undefined, string, string]> = [
-    ['lab_uric_acid', '尿酸', 512, 468, 'μmol/L', '合成示例医院A'],
-    ['lab_alt', 'ALT 谷丙转氨酶', 46, 36, 'U/L', '合成示例医院A'],
-    ['lab_ast', 'AST 谷草转氨酶', 29, 24, 'U/L', '合成示例医院A'],
-    ['lab_ggt', 'GGT 谷氨酰转移酶', 54, 43, 'U/L', '合成示例医院A'],
-    ['lab_total_cholesterol', '总胆固醇', 5.3, 4.9, 'mmol/L', '合成示例医院A'],
-    ['lab_ldl', 'LDL 低密度脂蛋白', 3.4, 3.0, 'mmol/L', '合成示例医院A'],
-    ['lab_hdl', 'HDL 高密度脂蛋白', 1.05, 1.18, 'mmol/L', '合成示例医院A'],
-    ['lab_triglycerides', '甘油三酯', 2.05, 1.62, 'mmol/L', '合成示例医院A'],
-    ['lab_apob', 'ApoB 载脂蛋白B', 1.02, 0.91, 'g/L', '合成示例医院A'],
-    ['lab_fasting_glucose', '空腹血糖', 5.5, 5.2, 'mmol/L', '合成示例医院A'],
-    ['lab_hba1c', 'HbA1c 糖化血红蛋白', 5.6, 5.4, '%', '合成示例医院A'],
-    ['lab_creatinine', '肌酐', 84, 81, 'μmol/L', '合成示例医院A'],
-    ['lab_h_pylori', '幽门螺杆菌', '阴性', '阴性', '', '合成示例医院A'],
-  ];
-
-  for (const [metricType, name, v1, v2, unit, hospital] of labEntries) {
-    const meta = METRIC_META_MAP[metricType];
-    for (const [d, val] of [
-      [lab1Date, v1],
-      [lab2Date, v2],
-    ] as const) {
-      if (val === undefined) continue;
-      const isNum = typeof val === 'number';
-      const labVal: LabValue = {
-        indicatorName: name,
-        numericValue: isNum ? val : undefined,
-        textValue: !isNum ? val : undefined,
-        unit,
-        hospital,
-        referenceRange: meta.refText,
-        refMin: meta.refMin,
-        refMax: meta.refMax,
-        reviewDate: addDaysToLocalDate(d, 90),
-        measurementSource: '合成测试体检报告',
-        status: evaluateLabStatus(metricType, isNum ? val : undefined, !isNum ? val : undefined, meta.refMin, meta.refMax),
-      };
-      push(DEMO_USER_LIN_ID, d, '09:00', metricType, 'lab', labVal, unit, 'point', `${val} ${unit}`.trim(), 'manual');
-    }
-  }
-
-  // Su Qing private lab record (must never leak to Lin Shen when labs=false)
-  const suLabVal: LabValue = {
-    indicatorName: '尿酸',
-    numericValue: 265,
-    unit: 'μmol/L',
-    hospital: '合成示例医院B',
-    referenceRange: '150-360 μmol/L',
-    refMin: 150,
-    refMax: 360,
-    status: 'normal',
-    measurementSource: '合成测试体检报告',
-  };
-  push(DEMO_USER_SU_ID, lab2Date, '09:00', 'lab_uric_acid', 'lab', suLabVal, 'μmol/L', 'point', '265 μmol/L', 'manual');
 
   const family: FamilySpace = {
     familyId: DEMO_FAMILY_ID,
@@ -454,9 +378,9 @@ export function createSeedState(anchorDate: Date = new Date()): {
     {
       id: 'rem_1',
       ownerId: DEMO_USER_LIN_ID,
-      title: '尿酸与血脂复查提醒',
-      dueDate: addDaysToLocalDate(lab2Date, 90),
-      type: 'lab_review',
+      title: '每周日晚温和回顾健康周报',
+      dueDate: addDaysToLocalDate(todayDate, 7),
+      type: 'weekly_report',
       channel: 'in_app_todo',
       authorized: false,
       completed: false,

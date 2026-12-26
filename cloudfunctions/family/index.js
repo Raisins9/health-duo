@@ -34,7 +34,457 @@ __export(index_exports, {
   main: () => main
 });
 module.exports = __toCommonJS(index_exports);
+var import_node_crypto = __toESM(require("node:crypto"));
 var import_wx_server_sdk = __toESM(require("wx-server-sdk"));
+
+// shared/parser/unitConverter.ts
+function roundTo(value, decimals = 1) {
+  const factor = 10 ** decimals;
+  return Math.round(value * factor) / factor;
+}
+
+// shared/utils/time.ts
+var DEFAULT_TIMEZONE = "Asia/Shanghai";
+function formatLocalDate(date, timeZone = DEFAULT_TIMEZONE) {
+  const formatter = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  });
+  const parts = formatter.formatToParts(date);
+  const year = parts.find((p) => p.type === "year")?.value ?? "1970";
+  const month = parts.find((p) => p.type === "month")?.value ?? "01";
+  const day = parts.find((p) => p.type === "day")?.value ?? "01";
+  return `${year}-${month}-${day}`;
+}
+function addDaysToLocalDate(localDate, deltaDays) {
+  const [y, m, d] = localDate.split("-").map((n) => Number.parseInt(n, 10));
+  const utc = Date.UTC(y, m - 1, d + deltaDays);
+  const dt = new Date(utc);
+  const yy = dt.getUTCFullYear();
+  const mm = String(dt.getUTCMonth() + 1).padStart(2, "0");
+  const dd = String(dt.getUTCDate()).padStart(2, "0");
+  return `${yy}-${mm}-${dd}`;
+}
+function diffDaysBetweenLocalDates(startDate, endDate) {
+  const [sy, sm, sd] = startDate.split("-").map((n) => Number.parseInt(n, 10));
+  const [ey, em, ed] = endDate.split("-").map((n) => Number.parseInt(n, 10));
+  const ms = Date.UTC(ey, em - 1, ed) - Date.UTC(sy, sm - 1, sd);
+  return Math.round(ms / 864e5);
+}
+
+// shared/calculations/bodyMetrics.ts
+function calculateBmi(weightKg, heightCm) {
+  if (weightKg === null || heightCm === null || weightKg <= 0 || heightCm <= 0) {
+    return null;
+  }
+  const heightM = heightCm / 100;
+  return roundTo(weightKg / (heightM * heightM), 1);
+}
+function getDailyWeightMap(records) {
+  const byDate = /* @__PURE__ */ new Map();
+  for (const r of records) {
+    if (r.deleted || r.metricType !== "weight" || typeof r.value !== "number") continue;
+    const existing = byDate.get(r.localDate);
+    if (!existing || r.occurredAt.localeCompare(existing.occurredAt) >= 0) {
+      byDate.set(r.localDate, r);
+    }
+  }
+  const result = /* @__PURE__ */ new Map();
+  for (const [d, rec] of byDate.entries()) {
+    result.set(d, rec.value);
+  }
+  return result;
+}
+function calculate7DayAverageWeight(records, endLocalDate) {
+  const map = getDailyWeightMap(records);
+  const values = [];
+  for (let i = 6; i >= 0; i--) {
+    const d = addDaysToLocalDate(endLocalDate, -i);
+    const val = map.get(d);
+    if (typeof val === "number") values.push(val);
+  }
+  if (values.length === 0) return { avgKg: null, validSamples: 0 };
+  const sum = values.reduce((acc, v) => acc + v, 0);
+  return { avgKg: roundTo(sum / values.length, 2), validSamples: values.length };
+}
+function getPreviousWeightComparison(records, localDate) {
+  const map = getDailyWeightMap(records);
+  const dates = [...map.keys()].sort();
+  const currentKg = map.get(localDate) ?? null;
+  const prevDates = dates.filter((d) => d < localDate);
+  const prevKg = prevDates.length > 0 ? map.get(prevDates[prevDates.length - 1]) ?? null : null;
+  if (currentKg !== null && prevKg !== null) {
+    return { currentKg, prevKg, diffKg: roundTo(currentKg - prevKg, 2) };
+  }
+  return { currentKg, prevKg, diffKg: null };
+}
+
+// shared/calculations/dailySummary.ts
+function computeDailyWaterMl(dayRecords) {
+  const waterRecords = dayRecords.filter((r) => !r.deleted && r.metricType === "water" && typeof r.value === "number").sort((a, b) => Date.parse(a.occurredAt) - Date.parse(b.occurredAt) || Date.parse(a.createdAt) - Date.parse(b.createdAt));
+  if (waterRecords.length === 0) return null;
+  let total = 0;
+  for (const rec of waterRecords) {
+    const val = rec.value;
+    if (rec.entryMode === "cumulative") {
+      total = val;
+    } else {
+      total += val;
+    }
+  }
+  return Math.round(total);
+}
+function isDeviceWornOnDay(dayRecords) {
+  const flags = dayRecords.filter((r) => !r.deleted && r.metricType === "device_worn" && typeof r.value === "boolean").sort((a, b) => a.occurredAt.localeCompare(b.occurredAt));
+  if (flags.length === 0) return true;
+  return flags[flags.length - 1].value;
+}
+function getWorkModeOnDay(dayRecords) {
+  const modes = dayRecords.filter((r) => !r.deleted && r.metricType === "work_mode").sort((a, b) => a.occurredAt.localeCompare(b.occurredAt));
+  if (modes.length === 0) return null;
+  return modes[modes.length - 1].value;
+}
+function getLatestNumeric(dayRecords, metricType) {
+  const filtered = dayRecords.filter((r) => !r.deleted && r.metricType === metricType && typeof r.value === "number").sort((a, b) => a.occurredAt.localeCompare(b.occurredAt));
+  if (filtered.length === 0) return null;
+  return filtered[filtered.length - 1].value;
+}
+function computeDailyExerciseMinutes(dayRecords) {
+  const summaryRec = getLatestNumeric(dayRecords, "exercise_minutes");
+  const workoutRecs = dayRecords.filter(
+    (r) => !r.deleted && (r.metricType === "strength_training" || r.metricType === "cardio_training" || r.metricType === "outdoor_activity")
+  );
+  const workoutSum = workoutRecs.reduce((acc, r) => {
+    const wk = r.value;
+    return acc + (wk?.durationMinutes ?? 0);
+  }, 0);
+  if (summaryRec === null && workoutRecs.length === 0) return null;
+  return Math.max(summaryRec ?? 0, Math.round(workoutSum));
+}
+function computeDailySummary(params) {
+  const allActive = params.records.filter((r) => !r.deleted);
+  const dayRecords = allActive.filter((r) => r.localDate === params.localDate).sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
+  const deviceWorn = isDeviceWornOnDay(dayRecords);
+  const workMode = getWorkModeOnDay(dayRecords);
+  const weightComp = getPreviousWeightComparison(allActive, params.localDate);
+  const avg7 = calculate7DayAverageWeight(allActive, params.localDate);
+  const weightKg = weightComp.currentKg;
+  const bmi = calculateBmi(weightKg, params.heightCm);
+  const weightToStageGoalKg = weightKg !== null ? roundTo(weightKg - params.goals.stageWeightTargetKg, 2) : null;
+  const waistCm = getLatestNumeric(dayRecords, "waist");
+  const steps = getLatestNumeric(dayRecords, "steps");
+  const activeEnergyKcal = getLatestNumeric(dayRecords, "active_energy");
+  const exerciseMinutes = computeDailyExerciseMinutes(dayRecords);
+  const waterMl = computeDailyWaterMl(dayRecords);
+  const restingHr = getLatestNumeric(dayRecords, "resting_hr");
+  const sleepRecs = dayRecords.filter((r) => r.metricType === "sleep").sort((a, b) => a.occurredAt.localeCompare(b.occurredAt));
+  const sleepObj = sleepRecs.length > 0 ? sleepRecs[sleepRecs.length - 1].value : null;
+  const activityRatio = steps !== null && params.goals.dailySteps > 0 ? roundTo(steps / params.goals.dailySteps, 3) : activeEnergyKcal !== null && params.goals.dailyActiveEnergyKcal > 0 ? roundTo(activeEnergyKcal / params.goals.dailyActiveEnergyKcal, 3) : null;
+  const exerciseRatio = exerciseMinutes !== null && params.goals.dailyExerciseMinutes > 0 ? roundTo(exerciseMinutes / params.goals.dailyExerciseMinutes, 3) : null;
+  const waterRatio = waterMl !== null && params.goals.dailyWaterMl > 0 ? roundTo(waterMl / params.goals.dailyWaterMl, 3) : null;
+  const suggestions = buildGentleSuggestions({
+    weightKg,
+    steps,
+    waterMl,
+    exerciseMinutes,
+    sleepMinutes: sleepObj?.durationMinutes ?? null,
+    workMode,
+    deviceWorn,
+    goals: params.goals
+  });
+  return {
+    localDate: params.localDate,
+    weightKg,
+    weightPrevDiffKg: weightComp.diffKg,
+    weight7DayAvgKg: avg7.avgKg,
+    weightToStageGoalKg,
+    bmi,
+    waistCm,
+    steps,
+    activeEnergyKcal,
+    exerciseMinutes,
+    waterMl,
+    sleepMinutes: sleepObj?.durationMinutes ?? null,
+    sleepKind: sleepObj?.sleepKind ?? null,
+    sleepBedTime: sleepObj?.bedTime,
+    sleepWakeTime: sleepObj?.wakeTime,
+    restingHr,
+    workMode,
+    deviceWorn,
+    rings: { activityRatio, exerciseRatio, waterRatio },
+    records: dayRecords,
+    suggestions
+  };
+}
+function buildGentleSuggestions(ctx) {
+  const tips = [];
+  if (!ctx.deviceWorn) {
+    tips.push("\u4ECA\u5929\u672A\u4F69\u6234\u8BBE\u5907\uFF0C\u4F11\u606F\u597D\u4E5F\u5F88\u91CD\u8981\uFF1B\u672C\u5929\u6570\u636E\u4E0D\u4F1A\u62C9\u4F4E\u4F60\u7684\u6D3B\u52A8\u91CF\u7EDF\u8BA1\u3002");
+  } else if (ctx.workMode === "wfh" && (ctx.steps === null || ctx.steps < ctx.goals.dailySteps * 0.6)) {
+    tips.push("\u5C45\u5BB6\u529E\u516C\u5BB9\u6613\u4E45\u5750\uFF0C\u5348\u996D\u540E\u6216\u508D\u665A\u53EF\u4EE5\u987A\u8DEF\u4E0B\u697C\u6162\u8D70 15 \u5206\u949F\u3002");
+  }
+  if (ctx.waterMl === null) {
+    tips.push("\u624B\u8FB9\u653E\u4E00\u676F\u6E29\u6C34\uFF0C\u4ECE\u8F7B\u677E\u7684\u4E00\u5C0F\u676F 250ml \u5F00\u59CB\u8BB0\u5F55\u4ECA\u5929\u7684\u996E\u6C34\u3002");
+  } else if (ctx.waterMl < ctx.goals.dailyWaterMl * 0.6) {
+    tips.push(`\u4ECA\u5929\u5DF2\u559D ${ctx.waterMl}ml\uFF0C\u63A5\u4E0B\u6765\u4E24\u5C0F\u65F6\u6162\u6162\u8865\u5145 250~500ml \u4F1A\u5F88\u8212\u670D\u3002`);
+  }
+  if (ctx.sleepMinutes !== null && ctx.sleepMinutes < ctx.goals.dailySleepMinutes - 60) {
+    tips.push("\u6628\u665A\u4F11\u606F\u65F6\u95F4\u504F\u77ED\uFF0C\u4ECA\u5929\u5DE5\u4F5C\u95F4\u9699\u53EF\u95ED\u76EE\u653E\u677E 10 \u5206\u949F\uFF0C\u665A\u4E0A\u8BD5\u7740\u65E9\u4E00\u70B9\u653E\u4E0B\u624B\u673A\u3002");
+  }
+  if (ctx.exerciseMinutes !== null && ctx.exerciseMinutes >= ctx.goals.dailyExerciseMinutes) {
+    tips.push("\u4ECA\u5929\u7684\u953B\u70BC\u76EE\u6807\u5DF2\u7ECF\u8FBE\u6210\u5566\uFF0C\u8BB0\u5F97\u9002\u5F53\u62C9\u4F38\u548C\u8865\u5145\u6C34\u5206\u3002");
+  } else if (ctx.weightKg === null) {
+    tips.push("\u5982\u679C\u65B9\u4FBF\uFF0C\u968F\u65F6\u70B9\u4E0B\u65B9\u9EA6\u514B\u98CE\u8BF4\u4E00\u53E5\u201C\u4ECA\u5929\u4F53\u91CDxx\u516C\u65A4\u201D\uFF0C30 \u79D2\u5185\u5B8C\u6210\u8BB0\u5F55\u3002");
+  }
+  if (tips.length === 0) {
+    tips.push("\u8282\u594F\u4FDD\u6301\u5F97\u5F88\u7A33\uFF0C\u5065\u5EB7\u662F\u957F\u671F\u79EF\u7D2F\u7684\u8FC7\u7A0B\uFF0C\u6309\u81EA\u5DF1\u7684\u6B65\u8C03\u6162\u6162\u6765\u5C31\u597D\u3002");
+  }
+  return tips.slice(0, 2);
+}
+
+// shared/schema/jsonSchema.ts
+var METRIC_META_MAP = {
+  weight: { type: "weight", label: "\u4F53\u91CD", category: "body", defaultUnit: "kg", min: 25, max: 300 },
+  height: { type: "height", label: "\u8EAB\u9AD8", category: "body", defaultUnit: "cm", min: 100, max: 250 },
+  bmi: { type: "bmi", label: "BMI", category: "body", defaultUnit: "kg/m\xB2", min: 10, max: 60 },
+  waist: { type: "waist", label: "\u8170\u56F4", category: "body", defaultUnit: "cm", min: 45, max: 180 },
+  body_fat: { type: "body_fat", label: "\u4F53\u8102\u7387", category: "body", defaultUnit: "%", min: 3, max: 65 },
+  resting_hr: { type: "resting_hr", label: "\u9759\u606F\u5FC3\u7387", category: "body", defaultUnit: "bpm", min: 30, max: 140 },
+  hrv: { type: "hrv", label: "HRV", category: "body", defaultUnit: "ms", min: 5, max: 250 },
+  vo2_max: { type: "vo2_max", label: "\u6709\u6C27\u9002\u80FD", category: "body", defaultUnit: "mL/kg/min", min: 15, max: 90 },
+  steps: { type: "steps", label: "\u6B65\u6570", category: "exercise", defaultUnit: "\u6B65", min: 0, max: 1e5 },
+  distance: { type: "distance", label: "\u6B65\u884C\u8DDD\u79BB", category: "exercise", defaultUnit: "km", min: 0, max: 150 },
+  active_energy: { type: "active_energy", label: "\u6D3B\u52A8\u70ED\u91CF", category: "exercise", defaultUnit: "kcal", min: 0, max: 6e3 },
+  exercise_minutes: { type: "exercise_minutes", label: "\u953B\u70BC\u5206\u949F", category: "exercise", defaultUnit: "\u5206\u949F", min: 0, max: 600 },
+  stand_hours: { type: "stand_hours", label: "\u7AD9\u7ACB\u5C0F\u65F6", category: "exercise", defaultUnit: "\u5C0F\u65F6", min: 0, max: 24 },
+  strength_training: { type: "strength_training", label: "\u529B\u91CF\u8BAD\u7EC3", category: "exercise", defaultUnit: "\u5206\u949F", min: 1, max: 360 },
+  cardio_training: { type: "cardio_training", label: "\u6709\u6C27\u8BAD\u7EC3", category: "exercise", defaultUnit: "\u5206\u949F", min: 1, max: 360 },
+  outdoor_activity: { type: "outdoor_activity", label: "\u6237\u5916\u6D3B\u52A8", category: "exercise", defaultUnit: "\u5206\u949F", min: 1, max: 600 },
+  device_worn: { type: "device_worn", label: "\u4F69\u6234\u8BBE\u5907", category: "exercise", defaultUnit: "" },
+  work_mode: { type: "work_mode", label: "\u529E\u516C\u6A21\u5F0F", category: "exercise", defaultUnit: "" },
+  water: { type: "water", label: "\u996E\u6C34\u91CF", category: "lifestyle", defaultUnit: "ml", min: 10, max: 1e4 },
+  sleep: { type: "sleep", label: "\u7761\u7720", category: "lifestyle", defaultUnit: "\u5206\u949F", min: 10, max: 1200 },
+  mood: { type: "mood", label: "\u5FC3\u60C5", category: "lifestyle", defaultUnit: "\u5206", min: 1, max: 5 },
+  energy_level: { type: "energy_level", label: "\u7CBE\u529B\u72B6\u6001", category: "lifestyle", defaultUnit: "\u5206", min: 1, max: 5 },
+  stayed_up_late: { type: "stayed_up_late", label: "\u662F\u5426\u71AC\u591C", category: "lifestyle", defaultUnit: "" },
+  meal_breakfast: { type: "meal_breakfast", label: "\u65E9\u9910", category: "diet", defaultUnit: "\u9910" },
+  meal_lunch: { type: "meal_lunch", label: "\u5348\u9910", category: "diet", defaultUnit: "\u9910" },
+  meal_dinner: { type: "meal_dinner", label: "\u665A\u9910", category: "diet", defaultUnit: "\u9910" },
+  meal_snack: { type: "meal_snack", label: "\u52A0\u9910", category: "diet", defaultUnit: "\u9910" }
+};
+var HEALTH_PARSE_JSON_SCHEMA = {
+  $schema: "https://json-schema.org/draft/2020-12/schema",
+  title: "ParsedHealthCandidateBatch",
+  type: "object",
+  required: ["intent", "candidates"],
+  additionalProperties: false,
+  properties: {
+    intent: {
+      type: "string",
+      enum: ["create", "modify_last", "unauthorized_partner_edit", "unknown"]
+    },
+    candidates: {
+      type: "array",
+      items: {
+        type: "object",
+        required: ["metricType", "category", "value", "unit", "localDate", "entryMode", "confidence"],
+        properties: {
+          metricType: { type: "string", enum: Object.keys(METRIC_META_MAP) },
+          category: { type: "string", enum: ["body", "exercise", "lifestyle", "diet"] },
+          value: {},
+          unit: { type: "string" },
+          localDate: { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$" },
+          entryMode: { type: "string", enum: ["point", "incremental", "cumulative", "flag"] },
+          confidence: { type: "number", minimum: 0, maximum: 1 },
+          measurementSource: { type: "string" }
+        }
+      }
+    }
+  }
+};
+var WORK_MODE_LABELS = {
+  wfh: "\u5C45\u5BB6\u529E\u516C",
+  office: "\u529E\u516C\u5BA4",
+  rest: "\u4F11\u606F\u65E5",
+  travel: "\u51FA\u5DEE\u65C5\u884C"
+};
+
+// shared/calculations/trendAnalytics.ts
+function groupRecordsByDate(records) {
+  const map = /* @__PURE__ */ new Map();
+  for (const r of records) {
+    if (r.deleted) continue;
+    const arr = map.get(r.localDate) ?? [];
+    arr.push(r);
+    map.set(r.localDate, arr);
+  }
+  return map;
+}
+
+// shared/calculations/achievements.ts
+var WORKOUT_METRICS = /* @__PURE__ */ new Set(["strength_training", "cardio_training", "outdoor_activity"]);
+function computeLongestStreak(sortedDates) {
+  if (sortedDates.length === 0) return 0;
+  let best = 1;
+  let current = 1;
+  for (let i = 1; i < sortedDates.length; i++) {
+    const diff = diffDaysBetweenLocalDates(sortedDates[i - 1], sortedDates[i]);
+    if (diff === 1) {
+      current += 1;
+      if (current > best) best = current;
+    } else if (diff > 1) {
+      current = 1;
+    }
+  }
+  return best;
+}
+function getActiveWorkoutDates(records) {
+  const byDate = groupRecordsByDate(records);
+  const dates = /* @__PURE__ */ new Set();
+  for (const [date, dayRecs] of byDate.entries()) {
+    const mins = computeDailyExerciseMinutes(dayRecs);
+    if (mins !== null && mins > 0 || dayRecs.some((r) => WORKOUT_METRICS.has(r.metricType))) {
+      dates.add(date);
+    }
+  }
+  return dates;
+}
+function computeAchievements(params) {
+  const activeRecords = params.records.filter((r) => !r.deleted);
+  const byDate = groupRecordsByDate(activeRecords);
+  const sortedDates = [...byDate.keys()].sort();
+  const totalRecords = activeRecords.length;
+  const longestStreak = computeLongestStreak(sortedDates);
+  let totalWorkouts = 0;
+  for (const dayRecs of byDate.values()) {
+    const explicitSessions = dayRecs.filter((r) => WORKOUT_METRICS.has(r.metricType)).length;
+    if (explicitSessions > 0) {
+      totalWorkouts += explicitSessions;
+    } else {
+      const mins = computeDailyExerciseMinutes(dayRecs);
+      if (mins !== null && mins > 0) totalWorkouts += 1;
+    }
+  }
+  let waterGoalDays = 0;
+  let sleepRecordedDays = 0;
+  for (const dayRecs of byDate.values()) {
+    const waterMl = computeDailyWaterMl(dayRecs);
+    if (waterMl !== null && params.goals.dailyWaterMl > 0 && waterMl >= params.goals.dailyWaterMl) {
+      waterGoalDays += 1;
+    }
+    if (dayRecs.some((r) => r.metricType === "sleep")) {
+      sleepRecordedDays += 1;
+    }
+  }
+  const personal = [
+    {
+      id: "first_record",
+      scope: "personal",
+      icon: "\u{1F331}",
+      title: "\u521D\u89C1\u597D\u4E60\u60EF",
+      description: "\u5B8C\u6210\u4F60\u7684\u7B2C 1 \u6761\u65E5\u5E38\u5065\u5EB7\u8BB0\u5F55",
+      current: Math.min(1, totalRecords),
+      target: 1,
+      unit: "\u6761",
+      unlocked: totalRecords >= 1
+    },
+    {
+      id: "streak_7_days",
+      scope: "personal",
+      icon: "\u{1F525}",
+      title: "\u8FDE\u7EED\u8BB0\u5F55 7 \u5929",
+      description: "\u8FDE\u7EED 7 \u4E2A\u81EA\u7136\u65E5\u6709\u4EFB\u610F\u5065\u5EB7\u8BB0\u5F55",
+      current: Math.min(7, longestStreak),
+      target: 7,
+      unit: "\u5929",
+      unlocked: longestStreak >= 7
+    },
+    {
+      id: "workouts_10",
+      scope: "personal",
+      icon: "\u{1F3C3}",
+      title: "\u7D2F\u8BA1\u8FD0\u52A8 10 \u6B21",
+      description: "\u7D2F\u8BA1\u8BB0\u5F55 10 \u6B21\u529B\u91CF\u3001\u6709\u6C27\u6216\u6237\u5916\u8FD0\u52A8",
+      current: Math.min(10, totalWorkouts),
+      target: 10,
+      unit: "\u6B21",
+      unlocked: totalWorkouts >= 10
+    },
+    {
+      id: "water_goal_7_days",
+      scope: "personal",
+      icon: "\u{1F4A7}",
+      title: "\u996E\u6C34\u8FBE\u6807 7 \u5929",
+      description: `\u7D2F\u8BA1 7 \u5929\u996E\u6C34\u91CF\u8FBE\u5230\u4E2A\u4EBA\u76EE\u6807\uFF08${params.goals.dailyWaterMl}ml\uFF09`,
+      current: Math.min(7, waterGoalDays),
+      target: 7,
+      unit: "\u5929",
+      unlocked: waterGoalDays >= 7
+    },
+    {
+      id: "sleep_7_days",
+      scope: "personal",
+      icon: "\u{1F319}",
+      title: "\u89C4\u5F8B\u4F5C\u606F 7 \u5929",
+      description: "\u7D2F\u8BA1 7 \u5929\u8BB0\u5F55\u7761\u7720\u65F6\u957F",
+      current: Math.min(7, sleepRecordedDays),
+      target: 7,
+      unit: "\u5929",
+      unlocked: sleepRecordedDays >= 7
+    }
+  ];
+  let sharedWorkoutDays = 0;
+  let sharedActiveDays = 0;
+  const canComputeCouple = Boolean(params.hasPartner && params.partnerSharesActivity && params.partnerRecords);
+  if (canComputeCouple && params.partnerRecords) {
+    const selfWorkoutDates = getActiveWorkoutDates(activeRecords);
+    const partnerWorkoutDates = getActiveWorkoutDates(params.partnerRecords);
+    for (const d of selfWorkoutDates) {
+      if (partnerWorkoutDates.has(d)) sharedWorkoutDays += 1;
+    }
+    const partnerDateSet = new Set(groupRecordsByDate(params.partnerRecords).keys());
+    for (const d of sortedDates) {
+      if (partnerDateSet.has(d)) sharedActiveDays += 1;
+    }
+  }
+  const coupleHint = !params.hasPartner ? "\u7ED1\u5B9A\u4F34\u4FA3\u540E\u5373\u53EF\u4E00\u8D77\u70B9\u4EAE" : !params.partnerSharesActivity ? "\u4F34\u4FA3\u5F00\u542F\u300C\u76EE\u6807\u5B8C\u6210\u300D\u6216\u300C\u8FD0\u52A8\u65F6\u957F\u300D\u5171\u4EAB\u540E\u81EA\u52A8\u7EDF\u8BA1" : void 0;
+  const couple = [
+    {
+      id: "couple_same_day_workout",
+      scope: "couple",
+      icon: "\u{1F91D}",
+      title: "\u53CC\u4EBA\u5171\u540C\u8FD0\u52A8",
+      description: "\u540C\u4E00\u5929\u592B\u59BB\u53CC\u65B9\u5404\u81EA\u90FD\u6709\u8FD0\u52A8\u8BB0\u5F55\uFF0C\u7D2F\u8BA1 3 \u5929",
+      current: Math.min(3, sharedWorkoutDays),
+      target: 3,
+      unit: "\u5929",
+      unlocked: sharedWorkoutDays >= 3,
+      hint: coupleHint
+    },
+    {
+      id: "couple_active_7_days",
+      scope: "couple",
+      icon: "\u{1F49A}",
+      title: "\u5F7C\u6B64\u966A\u4F34 7 \u5929",
+      description: "\u540C\u4E00\u5929\u53CC\u65B9\u90FD\u6709\u5065\u5EB7\u8BB0\u5F55\uFF0C\u7D2F\u8BA1\u966A\u4F34 7 \u5929",
+      current: Math.min(7, sharedActiveDays),
+      target: 7,
+      unit: "\u5929",
+      unlocked: sharedActiveDays >= 7,
+      hint: coupleHint
+    }
+  ];
+  const all = [...personal, ...couple];
+  return {
+    unlockedCount: all.filter((b) => b.unlocked).length,
+    totalCount: all.length,
+    personal,
+    couple,
+    noRankingNotice: "\u6210\u5C31\u5FBD\u7AE0\u4EC5\u8BB0\u5F55\u4E2A\u4EBA\u575A\u6301\u4E0E\u592B\u59BB\u966A\u4F34\uFF0C\u4E0D\u505A\u6392\u540D\u6216\u4F53\u91CD\u6BD4\u8F83\u3002"
+  };
+}
 
 // shared/utils/idempotency.ts
 var seq = 0;
@@ -43,97 +493,503 @@ function generateId(prefix = "id") {
   const rand = Math.random().toString(36).slice(2, 8);
   return `${prefix}_${Date.now().toString(36)}_${seq.toString(36)}_${rand}`;
 }
+function computeSimpleHash(input) {
+  let h1 = 2166136261;
+  let h2 = 16777619;
+  for (let i = 0; i < input.length; i++) {
+    const ch = input.charCodeAt(i);
+    h1 ^= ch;
+    h1 = Math.imul(h1, 16777619);
+    h2 ^= ch ^ i;
+    h2 = Math.imul(h2, 2246822507);
+  }
+  const part1 = (h1 >>> 0).toString(16).padStart(8, "0");
+  const part2 = (h2 >>> 0).toString(16).padStart(8, "0");
+  return `${part1}${part2}`;
+}
+function derivePublicUserId(openId) {
+  return `usr_${computeSimpleHash(`health_duo_uid_v1|${openId}`)}`;
+}
+
+// cloudfunctions/common/src/cloudHelpers.ts
+var SHARE_PERMISSION_KEYS = [
+  "goals",
+  "steps",
+  "exercise",
+  "sleep",
+  "weight",
+  "diet"
+];
+var ZERO_SHARE_PERMISSIONS = {
+  goals: false,
+  steps: false,
+  exercise: false,
+  sleep: false,
+  weight: false,
+  diet: false
+};
+var DEFAULT_USER_GOALS = {
+  targetWeightKg: 75,
+  stageWeightTargetKg: 80,
+  dailySteps: 8e3,
+  dailyActiveEnergyKcal: 450,
+  dailyExerciseMinutes: 30,
+  dailyWaterMl: 2e3,
+  weeklyWorkouts: 3,
+  weeklyCardioMinutes: 120,
+  dailySleepMinutes: 450
+};
+function sanitizeSharePermissions(patch, current = ZERO_SHARE_PERMISSIONS) {
+  const next = {
+    goals: Boolean(current.goals),
+    steps: Boolean(current.steps),
+    exercise: Boolean(current.exercise),
+    sleep: Boolean(current.sleep),
+    weight: Boolean(current.weight),
+    diet: Boolean(current.diet)
+  };
+  for (const key of SHARE_PERMISSION_KEYS) {
+    if (Object.prototype.hasOwnProperty.call(patch, key) && typeof patch[key] === "boolean") {
+      next[key] = Boolean(patch[key]);
+    }
+  }
+  return next;
+}
+async function safeDocGet(col, docId) {
+  try {
+    const res = await col.doc(docId).get();
+    return res?.data ?? null;
+  } catch (err) {
+    const msg = String(err?.message ?? err?.errMsg ?? err ?? "");
+    if (msg.includes("does not exist") || msg.includes("not exist") || msg.includes("not found") || msg.includes("DOCUMENT_NOT_FOUND") || err?.errCode === -502005) {
+      return null;
+    }
+    throw err;
+  }
+}
+async function resolveUserDoc(db, openId) {
+  const deterministicId = derivePublicUserId(openId);
+  const direct = await safeDocGet(db.collection("users"), deterministicId);
+  if (direct) {
+    return { docId: deterministicId, doc: direct };
+  }
+  const legacy = await db.collection("users").where({ openId }).limit(1).get();
+  if (legacy.data.length > 0) {
+    return { docId: String(legacy.data[0]._id), doc: legacy.data[0] };
+  }
+  return null;
+}
+async function fetchAllUserRecords(db, openId, options) {
+  const pageSize = 1e3;
+  const all = [];
+  let skip = 0;
+  const query = { ownerId: openId, deleted: false };
+  if (options?.startDate && options?.endDate) {
+    query.localDate = db.command.and(db.command.gte(options.startDate), db.command.lte(options.endDate));
+  } else if (options?.startDate) {
+    query.localDate = db.command.gte(options.startDate);
+  } else if (options?.endDate) {
+    query.localDate = db.command.lte(options.endDate);
+  }
+  while (true) {
+    const res = await db.collection("health_records").where(query).orderBy("occurredAt", "desc").skip(skip).limit(pageSize).get();
+    const batch = res.data ?? [];
+    all.push(...batch);
+    if (batch.length < pageSize) break;
+    skip += batch.length;
+    if (skip >= 5e4) break;
+  }
+  return all;
+}
+async function checkContentSecurity(cloudSdk, openId, content, scene) {
+  const trimmed = content.trim();
+  if (!trimmed) return { safe: true };
+  if (!cloudSdk.openapi?.security?.msgSecCheck) {
+    return { safe: false, error: "\u5185\u5BB9\u5B89\u5168\u63A5\u53E3\u4E0D\u53EF\u7528\uFF0C\u5DF2\u963B\u6B62\u63D0\u4EA4" };
+  }
+  try {
+    const res = await cloudSdk.openapi.security.msgSecCheck({
+      openid: openId,
+      scene,
+      version: 2,
+      content: trimmed
+    });
+    const suggest = res?.result?.suggest;
+    if (res?.errCode && res.errCode !== 0) {
+      if (res.errCode === 87014) {
+        return { safe: false, error: "\u8F93\u5165\u5185\u5BB9\u672A\u901A\u8FC7\u5FAE\u4FE1\u5185\u5BB9\u5B89\u5168\u5BA1\u6838\uFF0C\u8BF7\u4FEE\u6539\u540E\u91CD\u8BD5" };
+      }
+      return { safe: false, error: "\u5185\u5BB9\u5B89\u5168\u6821\u9A8C\u5931\u8D25\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5" };
+    }
+    if (suggest === "risky" || suggest === "review") {
+      return { safe: false, error: "\u8F93\u5165\u5185\u5BB9\u5305\u542B\u4E0D\u5408\u89C4\u4FE1\u606F\uFF0C\u8BF7\u4FEE\u6539\u540E\u91CD\u8BD5" };
+    }
+    return { safe: true };
+  } catch {
+    return { safe: false, error: "\u5185\u5BB9\u5B89\u5168\u6821\u9A8C\u670D\u52A1\u6682\u4E0D\u53EF\u7528\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5" };
+  }
+}
 
 // cloudfunctions/family/src/index.ts
 import_wx_server_sdk.default.init({ env: import_wx_server_sdk.default.DYNAMIC_CURRENT_ENV });
-var db = import_wx_server_sdk.default.database();
+function createDefaultChallenges() {
+  return [
+    {
+      challengeId: "ch_walk_7",
+      title: "\u8FDE\u7EED7\u5929\u665A\u996D\u540E\u6563\u6B65",
+      description: "\u996D\u540E\u4E00\u8D77\u6162\u6162\u8D70 15 \u5206\u949F\uFF0C\u4E0D\u6BD4\u901F\u5EA6\uFF0C\u53EA\u4EAB\u53D7\u6563\u6B65\u65F6\u95F4",
+      metric: "after_dinner_walk",
+      targetValue: 7,
+      progressSelf: 0,
+      progressPartner: 0,
+      unit: "\u5929",
+      periodLabel: "\u8FDB\u884C\u4E2D"
+    },
+    {
+      challengeId: "ch_workout_3",
+      title: "\u6BCF\u4EBA\u6BCF\u5468\u8FD0\u52A83\u6B21",
+      description: "\u529B\u91CF\u3001\u6709\u6C27\u3001\u5FEB\u8D70\u6216\u745C\u4F3D\u90FD\u7B97\uFF0C\u4FDD\u6301\u8EAB\u4F53\u6D3B\u529B",
+      metric: "weekly_workouts",
+      targetValue: 3,
+      progressSelf: 0,
+      progressPartner: 0,
+      unit: "\u6B21",
+      periodLabel: "\u672C\u5468"
+    },
+    {
+      challengeId: "ch_outdoor_10",
+      title: "\u4E00\u8D77\u5B8C\u621010\u6B21\u6237\u5916\u6D3B\u52A8",
+      description: "\u516C\u56ED\u6563\u6B65\u3001\u5468\u672B\u5F92\u6B65\u6216\u9A91\u884C\uFF0C\u7D2F\u8BA1\u5171\u540C\u9633\u5149\u65F6\u95F4",
+      metric: "outdoor_count",
+      targetValue: 10,
+      progressSelf: 0,
+      progressPartner: 0,
+      unit: "\u6B21",
+      periodLabel: "\u672C\u6708"
+    },
+    {
+      challengeId: "ch_steps_5",
+      title: "\u672C\u5468\u5404\u67095\u5929\u8FBE\u5230\u6B65\u6570\u76EE\u6807",
+      description: "\u6309\u5404\u81EA\u8BBE\u5B9A\u7684\u6B65\u6570\u76EE\u6807\u72EC\u7ACB\u8BA1\u7B97\uFF0C\u4E0D\u505A\u6A2A\u5411\u6BD4\u8F83",
+      metric: "steps_days",
+      targetValue: 5,
+      progressSelf: 0,
+      progressPartner: 0,
+      unit: "\u5929",
+      periodLabel: "\u672C\u5468"
+    }
+  ];
+}
+function toPublicFamily(fam) {
+  if (!fam) return null;
+  const rawMembers = Array.isArray(fam.memberIds) ? fam.memberIds : [];
+  const publicMembers = Array.isArray(fam.memberPublicIds) && fam.memberPublicIds.length === rawMembers.length ? fam.memberPublicIds : rawMembers.map((id) => derivePublicUserId(id));
+  const challenges = Array.isArray(fam.challenges) && fam.challenges.length > 0 ? fam.challenges : createDefaultChallenges();
+  return {
+    familyId: String(fam._id ?? fam.familyId ?? ""),
+    name: typeof fam.name === "string" ? fam.name : "\u6211\u4EEC\u7684\u5065\u5EB7\u5C0F\u5BB6",
+    memberIds: publicMembers,
+    createdAt: typeof fam.createdAt === "string" ? fam.createdAt : (/* @__PURE__ */ new Date()).toISOString(),
+    challenges
+  };
+}
+function toPublicEncouragement(doc) {
+  return {
+    id: String(doc.id ?? doc._id ?? ""),
+    familyId: String(doc.familyId ?? ""),
+    fromUserId: typeof doc.fromPublicId === "string" ? doc.fromPublicId : derivePublicUserId(String(doc.fromUserId ?? "")),
+    toUserId: typeof doc.toPublicId === "string" ? doc.toPublicId : derivePublicUserId(String(doc.toUserId ?? "")),
+    text: String(doc.text ?? ""),
+    emoji: String(doc.emoji ?? "\u{1F49A}"),
+    createdAt: String(doc.createdAt ?? "")
+  };
+}
 async function main(event) {
   const { OPENID } = import_wx_server_sdk.default.getWXContext();
   if (!OPENID) return { ok: false, error: "\u672A\u767B\u5F55" };
+  const db = import_wx_server_sdk.default.database();
   const familiesCol = db.collection("families");
   const invitesCol = db.collection("family_invites");
   const usersCol = db.collection("users");
+  const callerPublicId = derivePublicUserId(OPENID);
   if (event.action === "createInvite") {
-    const code = String(Math.floor(1e5 + Math.random() * 9e5));
+    const callerResolved = await resolveUserDoc(db, OPENID);
+    const callerDocId = callerResolved?.docId ?? callerPublicId;
     const famRes2 = await familiesCol.where({ memberIds: OPENID }).limit(1).get();
-    let familyId = famRes2.data[0]?._id;
+    const fam = famRes2.data[0];
+    if (fam && Array.isArray(fam.memberIds) && fam.memberIds.length >= 2) {
+      return { ok: false, error: "\u5F53\u524D\u5BB6\u5EAD\u5DF2\u7ED1\u5B9A\u6EE1 2 \u4F4D\u6210\u5458\uFF0C\u4E0D\u80FD\u518D\u9080\u8BF7\u4ED6\u4EBA" };
+    }
+    const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+    let familyId = fam?._id ? String(fam._id) : "";
     if (!familyId) {
       const created = await familiesCol.add({
-        data: { name: "\u6211\u4EEC\u7684\u5065\u5EB7\u5C0F\u5BB6", memberIds: [OPENID], createdAt: (/* @__PURE__ */ new Date()).toISOString(), challenges: [] }
+        data: {
+          name: "\u6211\u4EEC\u7684\u5065\u5EB7\u5C0F\u5BB6",
+          memberIds: [OPENID],
+          memberPublicIds: [callerPublicId],
+          createdAt: nowIso,
+          updatedAt: nowIso,
+          challenges: createDefaultChallenges()
+        }
       });
       familyId = String(created._id);
+      if (callerResolved) {
+        await usersCol.doc(callerDocId).update({ data: { familyId, updatedAt: nowIso } });
+      }
+    }
+    let code = "";
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const candidate = String(import_node_crypto.default.randomInt(1e5, 1e6));
+      const existing = await safeDocGet(invitesCol, candidate);
+      if (!existing || existing.used || Date.parse(existing.expiresAt) <= Date.now()) {
+        code = candidate;
+        break;
+      }
+    }
+    if (!code) {
+      return { ok: false, error: "\u751F\u6210\u9080\u8BF7\u7801\u5931\u8D25\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5" };
     }
     const expiresAt = new Date(Date.now() + 15 * 60 * 1e3).toISOString();
-    await invitesCol.add({
-      data: { code, creatorId: OPENID, familyId, used: false, createdAt: (/* @__PURE__ */ new Date()).toISOString(), expiresAt }
+    await invitesCol.doc(code).set({
+      data: {
+        code,
+        creatorId: OPENID,
+        creatorPublicId: callerPublicId,
+        familyId,
+        used: false,
+        createdAt: nowIso,
+        expiresAt
+      }
     });
     return { ok: true, code, expiresAt };
   }
   if (event.action === "acceptInvite") {
     const code = (event.code ?? "").trim();
-    if (!code) return { ok: false, error: "\u8BF7\u8F93\u5165\u9080\u8BF7\u7801" };
+    if (!/^\d{6}$/.test(code)) return { ok: false, error: "\u8BF7\u8F93\u5165 6 \u4F4D\u6570\u5B57\u9080\u8BF7\u7801" };
+    const callerResolved = await resolveUserDoc(db, OPENID);
+    const callerDocId = callerResolved?.docId ?? callerPublicId;
+    const callerFamRes = await familiesCol.where({ memberIds: OPENID }).limit(1).get();
+    const existingCallerFam = callerFamRes.data[0];
     return await db.runTransaction(async (tx) => {
-      const invRes = await tx.collection("family_invites").where({ code }).limit(1).get();
-      if (invRes.data.length === 0) return { ok: false, error: "\u9080\u8BF7\u7801\u65E0\u6548" };
-      const inv = invRes.data[0];
+      const inv = await safeDocGet(tx.collection("family_invites"), code);
+      if (!inv) return { ok: false, error: "\u9080\u8BF7\u7801\u65E0\u6548" };
       if (inv.used) return { ok: false, error: "\u9080\u8BF7\u7801\u5DF2\u4F7F\u7528" };
       if (Date.parse(inv.expiresAt) <= Date.now()) return { ok: false, error: "\u9080\u8BF7\u7801\u5DF2\u8FC7\u671F" };
       if (inv.creatorId === OPENID) return { ok: false, error: "\u4E0D\u80FD\u7ED1\u5B9A\u81EA\u5DF1" };
-      await tx.collection("family_invites").doc(inv._id).update({ data: { used: true, usedBy: OPENID } });
-      await tx.collection("families").doc(inv.familyId).update({
-        data: { memberIds: db.command.addToSet(OPENID) }
+      const callerUser = await safeDocGet(tx.collection("users"), callerDocId);
+      const userFamId = callerUser?.familyId ? String(callerUser.familyId) : existingCallerFam?._id ? String(existingCallerFam._id) : null;
+      if (userFamId && userFamId !== String(inv.familyId)) {
+        return { ok: false, error: "\u4F60\u5DF2\u7ED1\u5B9A\u5176\u4ED6\u5BB6\u5EAD\uFF0C\u8BF7\u5148\u89E3\u9664\u539F\u5BB6\u5EAD\u7ED1\u5B9A\u540E\u518D\u52A0\u5165" };
+      }
+      const targetFam = await safeDocGet(tx.collection("families"), String(inv.familyId));
+      if (!targetFam) return { ok: false, error: "\u76EE\u6807\u5BB6\u5EAD\u4E0D\u5B58\u5728\u6216\u5DF2\u89E3\u6563" };
+      const currentMembers = Array.isArray(targetFam.memberIds) ? targetFam.memberIds : [];
+      if (currentMembers.includes(OPENID)) {
+        return { ok: false, error: "\u4F60\u5DF2\u5728\u8BE5\u5BB6\u5EAD\u4E2D" };
+      }
+      if (currentMembers.length >= 2) {
+        return { ok: false, error: "\u8BE5\u5BB6\u5EAD\u5DF2\u6EE1\uFF08\u6700\u591A 2 \u4F4D\u6210\u5458\uFF09\uFF0C\u65E0\u6CD5\u52A0\u5165" };
+      }
+      const currentPublicIds = Array.isArray(targetFam.memberPublicIds) && targetFam.memberPublicIds.length === currentMembers.length ? targetFam.memberPublicIds : currentMembers.map((id) => derivePublicUserId(id));
+      const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+      const nextMembers = [...currentMembers, OPENID];
+      const nextPublicIds = [...currentPublicIds, callerPublicId];
+      const challenges = Array.isArray(targetFam.challenges) && targetFam.challenges.length > 0 ? targetFam.challenges : createDefaultChallenges();
+      await tx.collection("family_invites").doc(code).update({
+        data: { used: true, usedBy: callerPublicId, usedByOpenId: OPENID, usedAt: nowIso }
       });
-      return { ok: true, familyId: inv.familyId };
+      await tx.collection("families").doc(String(inv.familyId)).update({
+        data: {
+          memberIds: nextMembers,
+          memberPublicIds: nextPublicIds,
+          challenges,
+          updatedAt: nowIso
+        }
+      });
+      if (callerUser) {
+        await tx.collection("users").doc(callerDocId).update({
+          data: { familyId: String(inv.familyId), updatedAt: nowIso }
+        });
+      }
+      return {
+        ok: true,
+        familyId: String(inv.familyId),
+        family: toPublicFamily({
+          ...targetFam,
+          _id: inv.familyId,
+          memberIds: nextMembers,
+          memberPublicIds: nextPublicIds,
+          challenges
+        })
+      };
     });
   }
   if (event.action === "unbind") {
     const famRes2 = await familiesCol.where({ memberIds: OPENID }).limit(1).get();
     if (famRes2.data.length === 0) return { ok: false, error: "\u5F53\u524D\u672A\u7ED1\u5B9A\u5BB6\u5EAD" };
     const fam = famRes2.data[0];
-    const zeroPerms = {
-      goals: false,
-      steps: false,
-      exercise: false,
-      sleep: false,
-      weight: false,
-      diet: false,
-      labs: false
-    };
+    const famId = String(fam._id);
+    const members = Array.isArray(fam.memberIds) ? fam.memberIds : [];
+    const memberDocIds = [];
+    for (const memberOpenId of members) {
+      const resolved = await resolveUserDoc(db, memberOpenId);
+      if (resolved) memberDocIds.push(resolved.docId);
+    }
+    const nowIso = (/* @__PURE__ */ new Date()).toISOString();
     await db.runTransaction(async (tx) => {
-      await tx.collection("families").doc(fam._id).remove();
-      for (const memberId of fam.memberIds ?? []) {
-        await tx.collection("users").where({ openId: memberId }).update({ data: { sharePermissions: zeroPerms } });
+      const freshFam = await safeDocGet(tx.collection("families"), famId);
+      if (!freshFam) return;
+      await tx.collection("families").doc(famId).remove();
+      for (const docId of memberDocIds) {
+        await tx.collection("users").doc(docId).update({
+          data: {
+            sharePermissions: { ...ZERO_SHARE_PERMISSIONS },
+            familyId: null,
+            updatedAt: nowIso
+          }
+        });
       }
     });
     return { ok: true };
   }
   if (event.action === "updatePermissions" && event.permissions) {
-    const userRes = await usersCol.where({ openId: OPENID }).limit(1).get();
-    if (userRes.data.length === 0) return { ok: false, error: "\u7528\u6237\u4E0D\u5B58\u5728" };
-    const merged = { ...userRes.data[0].sharePermissions, ...event.permissions };
-    await usersCol.doc(userRes.data[0]._id).update({ data: { sharePermissions: merged, updatedAt: (/* @__PURE__ */ new Date()).toISOString() } });
+    const resolved = await resolveUserDoc(db, OPENID);
+    if (!resolved) return { ok: false, error: "\u7528\u6237\u4E0D\u5B58\u5728" };
+    const merged = sanitizeSharePermissions(event.permissions, resolved.doc.sharePermissions);
+    await usersCol.doc(resolved.docId).update({
+      data: { sharePermissions: merged, updatedAt: (/* @__PURE__ */ new Date()).toISOString() }
+    });
     return { ok: true, sharePermissions: merged };
   }
-  if (event.action === "sendEncouragement" && event.text) {
+  if (event.action === "sendEncouragement") {
+    const rawText = typeof event.text === "string" ? event.text.trim().slice(0, 120) : "";
+    if (!rawText) return { ok: false, error: "\u9F13\u52B1\u5185\u5BB9\u4E0D\u80FD\u4E3A\u7A7A" };
     const famRes2 = await familiesCol.where({ memberIds: OPENID }).limit(1).get();
     if (famRes2.data.length === 0) return { ok: false, error: "\u672A\u7ED1\u5B9A\u5BB6\u5EAD" };
     const fam = famRes2.data[0];
-    const partnerId = fam.memberIds.find((id) => id !== OPENID);
-    if (!partnerId) return { ok: false, error: "\u5BB6\u5EAD\u4E2D\u6682\u65E0\u4F34\u4FA3" };
+    const partnerOpenId = fam.memberIds.find((id) => id !== OPENID);
+    if (!partnerOpenId) return { ok: false, error: "\u5BB6\u5EAD\u4E2D\u6682\u65E0\u4F34\u4FA3" };
+    const sec = await checkContentSecurity(import_wx_server_sdk.default, OPENID, rawText, 2);
+    if (!sec.safe) {
+      return { ok: false, error: sec.error ?? "\u9F13\u52B1\u5185\u5BB9\u672A\u901A\u8FC7\u5B89\u5168\u5BA1\u6838" };
+    }
+    const partnerPublicId = derivePublicUserId(partnerOpenId);
     const msg = {
       id: generateId("enc"),
-      familyId: fam._id,
+      familyId: String(fam._id),
       fromUserId: OPENID,
-      toUserId: partnerId,
-      text: event.text.trim().slice(0, 120),
-      emoji: event.emoji ?? "\u{1F49A}",
+      toUserId: partnerOpenId,
+      fromPublicId: callerPublicId,
+      toPublicId: partnerPublicId,
+      text: rawText,
+      emoji: typeof event.emoji === "string" ? event.emoji.slice(0, 8) : "\u{1F49A}",
       createdAt: (/* @__PURE__ */ new Date()).toISOString()
     };
     await db.collection("encouragements").add({ data: msg });
-    return { ok: true, message: msg };
+    return { ok: true, message: toPublicEncouragement(msg) };
+  }
+  if (event.action === "getEncouragements") {
+    const famRes2 = await familiesCol.where({ memberIds: OPENID }).limit(1).get();
+    if (famRes2.data.length === 0) return { ok: true, encouragements: [] };
+    const famId = String(famRes2.data[0]._id);
+    const encRes = await db.collection("encouragements").where({ familyId: famId }).orderBy("createdAt", "desc").limit(50).get();
+    return {
+      ok: true,
+      encouragements: (encRes.data ?? []).map(toPublicEncouragement)
+    };
+  }
+  if (event.action === "getPartnerSnapshot") {
+    const famRes2 = await familiesCol.where({ memberIds: OPENID }).limit(1).get();
+    if (famRes2.data.length === 0) return { ok: true, partner: null };
+    const fam = famRes2.data[0];
+    const members = Array.isArray(fam.memberIds) ? fam.memberIds : [];
+    if (!members.includes(OPENID)) return { ok: true, partner: null };
+    const partnerOpenId = members.find((id) => id !== OPENID);
+    if (!partnerOpenId) return { ok: true, partner: null };
+    const partnerResolved = await resolveUserDoc(db, partnerOpenId);
+    if (!partnerResolved) return { ok: true, partner: null };
+    const partnerDoc = partnerResolved.doc;
+    const perms = sanitizeSharePermissions(partnerDoc.sharePermissions ?? {}, ZERO_SHARE_PERMISSIONS);
+    const sharedKeys = SHARE_PERMISSION_KEYS.filter((k) => perms[k]);
+    const partnerPublicId = derivePublicUserId(partnerOpenId);
+    let partnerRecords = [];
+    const tz = typeof partnerDoc.timezone === "string" ? partnerDoc.timezone : DEFAULT_TIMEZONE;
+    const todayDate = formatLocalDate(/* @__PURE__ */ new Date(), tz);
+    if (sharedKeys.length > 0) {
+      const startDate = addDaysToLocalDate(todayDate, -7);
+      partnerRecords = await fetchAllUserRecords(db, partnerOpenId, { startDate, endDate: todayDate });
+    }
+    const goals = { ...DEFAULT_USER_GOALS, ...partnerDoc.goals ?? {} };
+    const summary = computeDailySummary({
+      records: partnerRecords,
+      localDate: todayDate,
+      goals,
+      heightCm: typeof partnerDoc.heightCm === "number" ? partnerDoc.heightCm : 170
+    });
+    const ratios = [
+      summary.rings.activityRatio,
+      summary.rings.exerciseRatio,
+      summary.rings.waterRatio
+    ].filter((v) => v !== null);
+    const goalCompletionRate = ratios.length > 0 ? Math.min(1, Math.round(ratios.reduce((a, b) => a + Math.min(1, b), 0) / 3 * 100) / 100) : null;
+    const completedTasksToday = [];
+    if (perms.goals || perms.steps) {
+      if ((summary.steps ?? 0) >= goals.dailySteps) completedTasksToday.push("\u6B65\u6570\u8FBE\u6807");
+    }
+    if (perms.goals || perms.exercise) {
+      if ((summary.exerciseMinutes ?? 0) >= goals.dailyExerciseMinutes) completedTasksToday.push("\u5B8C\u6210\u953B\u70BC");
+    }
+    if (perms.goals && (summary.waterMl ?? 0) >= goals.dailyWaterMl) {
+      completedTasksToday.push("\u996E\u6C34\u8FBE\u6807");
+    }
+    const meals = perms.diet ? summary.records.filter((r) => r.category === "diet").map((r) => (r.value?.items ?? []).join("\u3001")).filter(Boolean) : null;
+    const snapshot = {
+      userId: partnerPublicId,
+      nickname: typeof partnerDoc.nickname === "string" ? partnerDoc.nickname : "\u4F34\u4FA3",
+      avatarEmoji: typeof partnerDoc.avatarEmoji === "string" ? partnerDoc.avatarEmoji : "\u2600\uFE0F",
+      avatarBg: typeof partnerDoc.avatarBg === "string" ? partnerDoc.avatarBg : "#E8EFFB",
+      sharedKeys,
+      goalCompletionRate: perms.goals ? goalCompletionRate : null,
+      steps: perms.steps ? summary.steps : null,
+      exerciseMinutes: perms.exercise ? summary.exerciseMinutes : null,
+      sleepMinutes: perms.sleep ? summary.sleepMinutes : null,
+      weightKg: perms.weight ? summary.weightKg : null,
+      meals,
+      workModeLabel: perms.goals || perms.steps || perms.exercise ? summary.workMode ? WORK_MODE_LABELS[summary.workMode] : null : null,
+      completedTasksToday
+    };
+    return { ok: true, partner: snapshot };
+  }
+  if (event.action === "getAchievements") {
+    const callerResolved = await resolveUserDoc(db, OPENID);
+    const goals = { ...DEFAULT_USER_GOALS, ...callerResolved?.doc?.goals ?? {} };
+    const selfRecords = await fetchAllUserRecords(db, OPENID);
+    const famRes2 = await familiesCol.where({ memberIds: OPENID }).limit(1).get();
+    const fam = famRes2.data[0];
+    const members = Array.isArray(fam?.memberIds) ? fam.memberIds : [];
+    const partnerOpenId = members.includes(OPENID) ? members.find((id) => id !== OPENID) : void 0;
+    let partnerRecords;
+    let partnerSharesActivity = false;
+    if (partnerOpenId) {
+      const partnerResolved = await resolveUserDoc(db, partnerOpenId);
+      const perms = sanitizeSharePermissions(partnerResolved?.doc?.sharePermissions ?? {}, ZERO_SHARE_PERMISSIONS);
+      partnerSharesActivity = Boolean(perms.exercise || perms.goals);
+      if (partnerSharesActivity) {
+        partnerRecords = await fetchAllUserRecords(db, partnerOpenId);
+      }
+    }
+    const achievements = computeAchievements({
+      records: selfRecords,
+      goals,
+      hasPartner: Boolean(partnerOpenId),
+      partnerSharesActivity,
+      partnerRecords
+    });
+    return { ok: true, achievements };
   }
   const famRes = await familiesCol.where({ memberIds: OPENID }).limit(1).get();
-  return { ok: true, family: famRes.data[0] ?? null };
+  return { ok: true, family: toPublicFamily(famRes.data[0] ?? null) };
 }
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {

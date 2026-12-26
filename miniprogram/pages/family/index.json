@@ -1,6 +1,7 @@
 {
   "usingComponents": {
     "nav-header": "../../components/nav-header/index",
-    "voice-recorder-sheet": "../../components/voice-recorder-sheet/index"
+    "voice-recorder-sheet": "../../components/voice-recorder-sheet/index",
+    "privacy-popup": "../../components/privacy-popup/index"
   }
 }

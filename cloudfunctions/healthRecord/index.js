@@ -36,6 +36,230 @@ __export(index_exports, {
 module.exports = __toCommonJS(index_exports);
 var import_wx_server_sdk = __toESM(require("wx-server-sdk"));
 
+// shared/parser/unitConverter.ts
+function roundTo(value, decimals = 1) {
+  const factor = 10 ** decimals;
+  return Math.round(value * factor) / factor;
+}
+
+// shared/utils/time.ts
+var DEFAULT_TIMEZONE = "Asia/Shanghai";
+function formatLocalDate(date, timeZone = DEFAULT_TIMEZONE) {
+  const formatter = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  });
+  const parts = formatter.formatToParts(date);
+  const year = parts.find((p) => p.type === "year")?.value ?? "1970";
+  const month = parts.find((p) => p.type === "month")?.value ?? "01";
+  const day = parts.find((p) => p.type === "day")?.value ?? "01";
+  return `${year}-${month}-${day}`;
+}
+function formatLocalTime(date, timeZone = DEFAULT_TIMEZONE) {
+  const formatter = new Intl.DateTimeFormat("en-GB", {
+    timeZone,
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false
+  });
+  return formatter.format(date);
+}
+function addDaysToLocalDate(localDate, deltaDays) {
+  const [y, m, d] = localDate.split("-").map((n) => Number.parseInt(n, 10));
+  const utc = Date.UTC(y, m - 1, d + deltaDays);
+  const dt = new Date(utc);
+  const yy = dt.getUTCFullYear();
+  const mm = String(dt.getUTCMonth() + 1).padStart(2, "0");
+  const dd = String(dt.getUTCDate()).padStart(2, "0");
+  return `${yy}-${mm}-${dd}`;
+}
+function buildIsoWithTimezone(localDate, hhmm = "12:00", timeZone = DEFAULT_TIMEZONE) {
+  const [y, m, d] = localDate.split("-").map((n) => Number.parseInt(n, 10));
+  const [hh, mm] = hhmm.split(":").map((n) => Number.parseInt(n, 10));
+  const approxUtc = new Date(Date.UTC(y, m - 1, d, hh, mm, 0));
+  const offsetParts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    timeZoneName: "longOffset"
+  }).formatToParts(approxUtc);
+  const tzName = offsetParts.find((p) => p.type === "timeZoneName")?.value ?? "GMT+08:00";
+  const offsetMatch = tzName.match(/GMT([+-]\d{2}:\d{2})/);
+  const offset = offsetMatch ? offsetMatch[1] : tzName === "GMT" ? "+00:00" : "+08:00";
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${localDate}T${pad(hh)}:${pad(mm)}:00${offset}`;
+}
+
+// shared/calculations/bodyMetrics.ts
+function calculateBmi(weightKg, heightCm) {
+  if (weightKg === null || heightCm === null || weightKg <= 0 || heightCm <= 0) {
+    return null;
+  }
+  const heightM = heightCm / 100;
+  return roundTo(weightKg / (heightM * heightM), 1);
+}
+function getDailyWeightMap(records) {
+  const byDate = /* @__PURE__ */ new Map();
+  for (const r of records) {
+    if (r.deleted || r.metricType !== "weight" || typeof r.value !== "number") continue;
+    const existing = byDate.get(r.localDate);
+    if (!existing || r.occurredAt.localeCompare(existing.occurredAt) >= 0) {
+      byDate.set(r.localDate, r);
+    }
+  }
+  const result = /* @__PURE__ */ new Map();
+  for (const [d, rec] of byDate.entries()) {
+    result.set(d, rec.value);
+  }
+  return result;
+}
+function calculate7DayAverageWeight(records, endLocalDate) {
+  const map = getDailyWeightMap(records);
+  const values = [];
+  for (let i = 6; i >= 0; i--) {
+    const d = addDaysToLocalDate(endLocalDate, -i);
+    const val = map.get(d);
+    if (typeof val === "number") values.push(val);
+  }
+  if (values.length === 0) return { avgKg: null, validSamples: 0 };
+  const sum = values.reduce((acc, v) => acc + v, 0);
+  return { avgKg: roundTo(sum / values.length, 2), validSamples: values.length };
+}
+function getPreviousWeightComparison(records, localDate) {
+  const map = getDailyWeightMap(records);
+  const dates = [...map.keys()].sort();
+  const currentKg = map.get(localDate) ?? null;
+  const prevDates = dates.filter((d) => d < localDate);
+  const prevKg = prevDates.length > 0 ? map.get(prevDates[prevDates.length - 1]) ?? null : null;
+  if (currentKg !== null && prevKg !== null) {
+    return { currentKg, prevKg, diffKg: roundTo(currentKg - prevKg, 2) };
+  }
+  return { currentKg, prevKg, diffKg: null };
+}
+
+// shared/calculations/dailySummary.ts
+function computeDailyWaterMl(dayRecords) {
+  const waterRecords = dayRecords.filter((r) => !r.deleted && r.metricType === "water" && typeof r.value === "number").sort((a, b) => Date.parse(a.occurredAt) - Date.parse(b.occurredAt) || Date.parse(a.createdAt) - Date.parse(b.createdAt));
+  if (waterRecords.length === 0) return null;
+  let total = 0;
+  for (const rec of waterRecords) {
+    const val = rec.value;
+    if (rec.entryMode === "cumulative") {
+      total = val;
+    } else {
+      total += val;
+    }
+  }
+  return Math.round(total);
+}
+function isDeviceWornOnDay(dayRecords) {
+  const flags = dayRecords.filter((r) => !r.deleted && r.metricType === "device_worn" && typeof r.value === "boolean").sort((a, b) => a.occurredAt.localeCompare(b.occurredAt));
+  if (flags.length === 0) return true;
+  return flags[flags.length - 1].value;
+}
+function getWorkModeOnDay(dayRecords) {
+  const modes = dayRecords.filter((r) => !r.deleted && r.metricType === "work_mode").sort((a, b) => a.occurredAt.localeCompare(b.occurredAt));
+  if (modes.length === 0) return null;
+  return modes[modes.length - 1].value;
+}
+function getLatestNumeric(dayRecords, metricType) {
+  const filtered = dayRecords.filter((r) => !r.deleted && r.metricType === metricType && typeof r.value === "number").sort((a, b) => a.occurredAt.localeCompare(b.occurredAt));
+  if (filtered.length === 0) return null;
+  return filtered[filtered.length - 1].value;
+}
+function computeDailyExerciseMinutes(dayRecords) {
+  const summaryRec = getLatestNumeric(dayRecords, "exercise_minutes");
+  const workoutRecs = dayRecords.filter(
+    (r) => !r.deleted && (r.metricType === "strength_training" || r.metricType === "cardio_training" || r.metricType === "outdoor_activity")
+  );
+  const workoutSum = workoutRecs.reduce((acc, r) => {
+    const wk = r.value;
+    return acc + (wk?.durationMinutes ?? 0);
+  }, 0);
+  if (summaryRec === null && workoutRecs.length === 0) return null;
+  return Math.max(summaryRec ?? 0, Math.round(workoutSum));
+}
+function computeDailySummary(params) {
+  const allActive = params.records.filter((r) => !r.deleted);
+  const dayRecords = allActive.filter((r) => r.localDate === params.localDate).sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
+  const deviceWorn = isDeviceWornOnDay(dayRecords);
+  const workMode = getWorkModeOnDay(dayRecords);
+  const weightComp = getPreviousWeightComparison(allActive, params.localDate);
+  const avg7 = calculate7DayAverageWeight(allActive, params.localDate);
+  const weightKg = weightComp.currentKg;
+  const bmi = calculateBmi(weightKg, params.heightCm);
+  const weightToStageGoalKg = weightKg !== null ? roundTo(weightKg - params.goals.stageWeightTargetKg, 2) : null;
+  const waistCm = getLatestNumeric(dayRecords, "waist");
+  const steps = getLatestNumeric(dayRecords, "steps");
+  const activeEnergyKcal = getLatestNumeric(dayRecords, "active_energy");
+  const exerciseMinutes = computeDailyExerciseMinutes(dayRecords);
+  const waterMl = computeDailyWaterMl(dayRecords);
+  const restingHr = getLatestNumeric(dayRecords, "resting_hr");
+  const sleepRecs = dayRecords.filter((r) => r.metricType === "sleep").sort((a, b) => a.occurredAt.localeCompare(b.occurredAt));
+  const sleepObj = sleepRecs.length > 0 ? sleepRecs[sleepRecs.length - 1].value : null;
+  const activityRatio = steps !== null && params.goals.dailySteps > 0 ? roundTo(steps / params.goals.dailySteps, 3) : activeEnergyKcal !== null && params.goals.dailyActiveEnergyKcal > 0 ? roundTo(activeEnergyKcal / params.goals.dailyActiveEnergyKcal, 3) : null;
+  const exerciseRatio = exerciseMinutes !== null && params.goals.dailyExerciseMinutes > 0 ? roundTo(exerciseMinutes / params.goals.dailyExerciseMinutes, 3) : null;
+  const waterRatio = waterMl !== null && params.goals.dailyWaterMl > 0 ? roundTo(waterMl / params.goals.dailyWaterMl, 3) : null;
+  const suggestions = buildGentleSuggestions({
+    weightKg,
+    steps,
+    waterMl,
+    exerciseMinutes,
+    sleepMinutes: sleepObj?.durationMinutes ?? null,
+    workMode,
+    deviceWorn,
+    goals: params.goals
+  });
+  return {
+    localDate: params.localDate,
+    weightKg,
+    weightPrevDiffKg: weightComp.diffKg,
+    weight7DayAvgKg: avg7.avgKg,
+    weightToStageGoalKg,
+    bmi,
+    waistCm,
+    steps,
+    activeEnergyKcal,
+    exerciseMinutes,
+    waterMl,
+    sleepMinutes: sleepObj?.durationMinutes ?? null,
+    sleepKind: sleepObj?.sleepKind ?? null,
+    sleepBedTime: sleepObj?.bedTime,
+    sleepWakeTime: sleepObj?.wakeTime,
+    restingHr,
+    workMode,
+    deviceWorn,
+    rings: { activityRatio, exerciseRatio, waterRatio },
+    records: dayRecords,
+    suggestions
+  };
+}
+function buildGentleSuggestions(ctx) {
+  const tips = [];
+  if (!ctx.deviceWorn) {
+    tips.push("\u4ECA\u5929\u672A\u4F69\u6234\u8BBE\u5907\uFF0C\u4F11\u606F\u597D\u4E5F\u5F88\u91CD\u8981\uFF1B\u672C\u5929\u6570\u636E\u4E0D\u4F1A\u62C9\u4F4E\u4F60\u7684\u6D3B\u52A8\u91CF\u7EDF\u8BA1\u3002");
+  } else if (ctx.workMode === "wfh" && (ctx.steps === null || ctx.steps < ctx.goals.dailySteps * 0.6)) {
+    tips.push("\u5C45\u5BB6\u529E\u516C\u5BB9\u6613\u4E45\u5750\uFF0C\u5348\u996D\u540E\u6216\u508D\u665A\u53EF\u4EE5\u987A\u8DEF\u4E0B\u697C\u6162\u8D70 15 \u5206\u949F\u3002");
+  }
+  if (ctx.waterMl === null) {
+    tips.push("\u624B\u8FB9\u653E\u4E00\u676F\u6E29\u6C34\uFF0C\u4ECE\u8F7B\u677E\u7684\u4E00\u5C0F\u676F 250ml \u5F00\u59CB\u8BB0\u5F55\u4ECA\u5929\u7684\u996E\u6C34\u3002");
+  } else if (ctx.waterMl < ctx.goals.dailyWaterMl * 0.6) {
+    tips.push(`\u4ECA\u5929\u5DF2\u559D ${ctx.waterMl}ml\uFF0C\u63A5\u4E0B\u6765\u4E24\u5C0F\u65F6\u6162\u6162\u8865\u5145 250~500ml \u4F1A\u5F88\u8212\u670D\u3002`);
+  }
+  if (ctx.sleepMinutes !== null && ctx.sleepMinutes < ctx.goals.dailySleepMinutes - 60) {
+    tips.push("\u6628\u665A\u4F11\u606F\u65F6\u95F4\u504F\u77ED\uFF0C\u4ECA\u5929\u5DE5\u4F5C\u95F4\u9699\u53EF\u95ED\u76EE\u653E\u677E 10 \u5206\u949F\uFF0C\u665A\u4E0A\u8BD5\u7740\u65E9\u4E00\u70B9\u653E\u4E0B\u624B\u673A\u3002");
+  }
+  if (ctx.exerciseMinutes !== null && ctx.exerciseMinutes >= ctx.goals.dailyExerciseMinutes) {
+    tips.push("\u4ECA\u5929\u7684\u953B\u70BC\u76EE\u6807\u5DF2\u7ECF\u8FBE\u6210\u5566\uFF0C\u8BB0\u5F97\u9002\u5F53\u62C9\u4F38\u548C\u8865\u5145\u6C34\u5206\u3002");
+  } else if (ctx.weightKg === null) {
+    tips.push("\u5982\u679C\u65B9\u4FBF\uFF0C\u968F\u65F6\u70B9\u4E0B\u65B9\u9EA6\u514B\u98CE\u8BF4\u4E00\u53E5\u201C\u4ECA\u5929\u4F53\u91CDxx\u516C\u65A4\u201D\uFF0C30 \u79D2\u5185\u5B8C\u6210\u8BB0\u5F55\u3002");
+  }
+  if (tips.length === 0) {
+    tips.push("\u8282\u594F\u4FDD\u6301\u5F97\u5F88\u7A33\uFF0C\u5065\u5EB7\u662F\u957F\u671F\u79EF\u7D2F\u7684\u8FC7\u7A0B\uFF0C\u6309\u81EA\u5DF1\u7684\u6B65\u8C03\u6162\u6162\u6765\u5C31\u597D\u3002");
+  }
+  return tips.slice(0, 2);
+}
+
 // shared/utils/idempotency.ts
 var seq = 0;
 function generateId(prefix = "id") {
@@ -69,31 +293,8 @@ function buildIdempotencyKey(params) {
   ].join("|");
   return `idem_${computeSimpleHash(raw)}`;
 }
-
-// shared/utils/time.ts
-var DEFAULT_TIMEZONE = "Asia/Shanghai";
-function formatLocalTime(date, timeZone = DEFAULT_TIMEZONE) {
-  const formatter = new Intl.DateTimeFormat("en-GB", {
-    timeZone,
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false
-  });
-  return formatter.format(date);
-}
-function buildIsoWithTimezone(localDate, hhmm = "12:00", timeZone = DEFAULT_TIMEZONE) {
-  const [y, m, d] = localDate.split("-").map((n) => Number.parseInt(n, 10));
-  const [hh, mm] = hhmm.split(":").map((n) => Number.parseInt(n, 10));
-  const approxUtc = new Date(Date.UTC(y, m - 1, d, hh, mm, 0));
-  const offsetParts = new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    timeZoneName: "longOffset"
-  }).formatToParts(approxUtc);
-  const tzName = offsetParts.find((p) => p.type === "timeZoneName")?.value ?? "GMT+08:00";
-  const offsetMatch = tzName.match(/GMT([+-]\d{2}:\d{2})/);
-  const offset = offsetMatch ? offsetMatch[1] : tzName === "GMT" ? "+00:00" : "+08:00";
-  const pad = (n) => String(n).padStart(2, "0");
-  return `${localDate}T${pad(hh)}:${pad(mm)}:00${offset}`;
+function derivePublicUserId(openId) {
+  return `usr_${computeSimpleHash(`health_duo_uid_v1|${openId}`)}`;
 }
 
 // shared/schema/jsonSchema.ts
@@ -103,7 +304,6 @@ var METRIC_META_MAP = {
   bmi: { type: "bmi", label: "BMI", category: "body", defaultUnit: "kg/m\xB2", min: 10, max: 60 },
   waist: { type: "waist", label: "\u8170\u56F4", category: "body", defaultUnit: "cm", min: 45, max: 180 },
   body_fat: { type: "body_fat", label: "\u4F53\u8102\u7387", category: "body", defaultUnit: "%", min: 3, max: 65 },
-  blood_pressure: { type: "blood_pressure", label: "\u8840\u538B", category: "body", defaultUnit: "mmHg" },
   resting_hr: { type: "resting_hr", label: "\u9759\u606F\u5FC3\u7387", category: "body", defaultUnit: "bpm", min: 30, max: 140 },
   hrv: { type: "hrv", label: "HRV", category: "body", defaultUnit: "ms", min: 5, max: 250 },
   vo2_max: { type: "vo2_max", label: "\u6709\u6C27\u9002\u80FD", category: "body", defaultUnit: "mL/kg/min", min: 15, max: 90 },
@@ -125,21 +325,7 @@ var METRIC_META_MAP = {
   meal_breakfast: { type: "meal_breakfast", label: "\u65E9\u9910", category: "diet", defaultUnit: "\u9910" },
   meal_lunch: { type: "meal_lunch", label: "\u5348\u9910", category: "diet", defaultUnit: "\u9910" },
   meal_dinner: { type: "meal_dinner", label: "\u665A\u9910", category: "diet", defaultUnit: "\u9910" },
-  meal_snack: { type: "meal_snack", label: "\u52A0\u9910", category: "diet", defaultUnit: "\u9910" },
-  lab_uric_acid: { type: "lab_uric_acid", label: "\u5C3F\u9178", category: "lab", defaultUnit: "\u03BCmol/L", min: 50, max: 1200, refMin: 150, refMax: 420, refText: "150-420 \u03BCmol/L\uFF08\u6210\u4EBA\u53C2\u8003\uFF09" },
-  lab_alt: { type: "lab_alt", label: "ALT \u8C37\u4E19\u8F6C\u6C28\u9176", category: "lab", defaultUnit: "U/L", min: 1, max: 1e3, refMin: 0, refMax: 40, refText: "0-40 U/L" },
-  lab_ast: { type: "lab_ast", label: "AST \u8C37\u8349\u8F6C\u6C28\u9176", category: "lab", defaultUnit: "U/L", min: 1, max: 1e3, refMin: 0, refMax: 40, refText: "0-40 U/L" },
-  lab_ggt: { type: "lab_ggt", label: "GGT \u8C37\u6C28\u9170\u8F6C\u79FB\u9176", category: "lab", defaultUnit: "U/L", min: 1, max: 1e3, refMin: 0, refMax: 50, refText: "0-50 U/L" },
-  lab_total_cholesterol: { type: "lab_total_cholesterol", label: "\u603B\u80C6\u56FA\u9187", category: "lab", defaultUnit: "mmol/L", min: 0.5, max: 20, refMin: 2.8, refMax: 5.2, refText: "2.8-5.2 mmol/L" },
-  lab_ldl: { type: "lab_ldl", label: "LDL \u4F4E\u5BC6\u5EA6\u8102\u86CB\u767D", category: "lab", defaultUnit: "mmol/L", min: 0.2, max: 15, refMin: 0, refMax: 3.4, refText: "< 3.4 mmol/L" },
-  lab_hdl: { type: "lab_hdl", label: "HDL \u9AD8\u5BC6\u5EA6\u8102\u86CB\u767D", category: "lab", defaultUnit: "mmol/L", min: 0.2, max: 6, refMin: 1, refMax: 2.2, refText: "\u2265 1.0 mmol/L" },
-  lab_triglycerides: { type: "lab_triglycerides", label: "\u7518\u6CB9\u4E09\u916F", category: "lab", defaultUnit: "mmol/L", min: 0.1, max: 30, refMin: 0, refMax: 1.7, refText: "< 1.7 mmol/L" },
-  lab_apob: { type: "lab_apob", label: "ApoB \u8F7D\u8102\u86CB\u767DB", category: "lab", defaultUnit: "g/L", min: 0.1, max: 5, refMin: 0.6, refMax: 1.1, refText: "0.6-1.1 g/L" },
-  lab_fasting_glucose: { type: "lab_fasting_glucose", label: "\u7A7A\u8179\u8840\u7CD6", category: "lab", defaultUnit: "mmol/L", min: 1.5, max: 30, refMin: 3.9, refMax: 6.1, refText: "3.9-6.1 mmol/L" },
-  lab_hba1c: { type: "lab_hba1c", label: "HbA1c \u7CD6\u5316\u8840\u7EA2\u86CB\u767D", category: "lab", defaultUnit: "%", min: 3, max: 18, refMin: 4, refMax: 6, refText: "4.0-6.0 %" },
-  lab_creatinine: { type: "lab_creatinine", label: "\u808C\u9150", category: "lab", defaultUnit: "\u03BCmol/L", min: 10, max: 1500, refMin: 41, refMax: 111, refText: "41-111 \u03BCmol/L" },
-  lab_h_pylori: { type: "lab_h_pylori", label: "\u5E7D\u95E8\u87BA\u6746\u83CC", category: "lab", defaultUnit: "", refText: "\u9634\u6027" },
-  lab_custom: { type: "lab_custom", label: "\u81EA\u5B9A\u4E49\u4F53\u68C0\u6307\u6807", category: "lab", defaultUnit: "" }
+  meal_snack: { type: "meal_snack", label: "\u52A0\u9910", category: "diet", defaultUnit: "\u9910" }
 };
 var HEALTH_PARSE_JSON_SCHEMA = {
   $schema: "https://json-schema.org/draft/2020-12/schema",
@@ -159,7 +345,7 @@ var HEALTH_PARSE_JSON_SCHEMA = {
         required: ["metricType", "category", "value", "unit", "localDate", "entryMode", "confidence"],
         properties: {
           metricType: { type: "string", enum: Object.keys(METRIC_META_MAP) },
-          category: { type: "string", enum: ["body", "exercise", "lifestyle", "diet", "lab"] },
+          category: { type: "string", enum: ["body", "exercise", "lifestyle", "diet"] },
           value: {},
           unit: { type: "string" },
           localDate: { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$" },
@@ -193,16 +379,7 @@ function validateParsedCandidate(candidate) {
   if (candidate.confidence < 0 || candidate.confidence > 1 || Number.isNaN(candidate.confidence)) {
     issues.push({ field: "confidence", message: "\u7F6E\u4FE1\u5EA6\u5FC5\u987B\u5728 0 \u5230 1 \u4E4B\u95F4", severity: "error" });
   }
-  if (candidate.metricType === "blood_pressure") {
-    const bp = candidate.value;
-    if (!bp || typeof bp.systolic !== "number" || typeof bp.diastolic !== "number") {
-      issues.push({ field: "value", message: "\u8840\u538B\u9700\u8981\u540C\u65F6\u5305\u542B\u6536\u7F29\u538B\u548C\u8212\u5F20\u538B", severity: "error" });
-    } else if (bp.systolic < 60 || bp.systolic > 260 || bp.diastolic < 30 || bp.diastolic > 160) {
-      issues.push({ field: "value", message: "\u8840\u538B\u6570\u503C\u8D85\u51FA\u5E38\u89C1\u751F\u7406\u8303\u56F4\uFF0C\u8BF7\u590D\u6838", severity: "error" });
-    } else if (bp.systolic <= bp.diastolic) {
-      issues.push({ field: "value", message: "\u6536\u7F29\u538B\u5E94\u5927\u4E8E\u8212\u5F20\u538B\uFF0C\u8BF7\u786E\u8BA4\u987A\u5E8F", severity: "error" });
-    }
-  } else if (candidate.metricType === "sleep") {
+  if (candidate.metricType === "sleep") {
     const sl = candidate.value;
     if (!sl || typeof sl.durationMinutes !== "number" || sl.durationMinutes < 10 || sl.durationMinutes > 1200) {
       issues.push({ field: "value", message: "\u7761\u7720\u65F6\u957F\u8D85\u51FA\u5408\u7406\u8303\u56F4\uFF0810~1200 \u5206\u949F\uFF09", severity: "error" });
@@ -212,21 +389,22 @@ function validateParsedCandidate(candidate) {
     if (!wk || !wk.activityName || typeof wk.durationMinutes !== "number" || wk.durationMinutes < 1 || wk.durationMinutes > 600) {
       issues.push({ field: "value", message: "\u8FD0\u52A8\u8BB0\u5F55\u9700\u5305\u542B\u540D\u79F0\u548C\u6709\u6548\u65F6\u957F", severity: "error" });
     }
-  } else if (candidate.category === "lab") {
-    const lab = candidate.value;
-    if (!lab || !lab.textValue && typeof lab.numericValue !== "number") {
-      issues.push({ field: "value", message: "\u4F53\u68C0\u6307\u6807\u9700\u8981\u6709\u6548\u6570\u503C\u6216\u5B9A\u6027\u7ED3\u679C", severity: "error" });
-    } else if (typeof lab.numericValue === "number") {
-      if (typeof meta.min === "number" && lab.numericValue < meta.min) {
-        issues.push({ field: "value", message: `${meta.label} \u6570\u503C\u8FC7\u4F4E\uFF0C\u8BF7\u590D\u6838`, severity: "error" });
-      }
-      if (typeof meta.max === "number" && lab.numericValue > meta.max) {
-        issues.push({ field: "value", message: `${meta.label} \u6570\u503C\u8FC7\u9AD8\uFF0C\u8BF7\u590D\u6838`, severity: "error" });
-      }
+  } else if (candidate.metricType === "device_worn" || candidate.metricType === "stayed_up_late") {
+    if (typeof candidate.value !== "boolean") {
+      issues.push({ field: "value", message: `${meta.label} \u5FC5\u987B\u4E3A\u5E03\u5C14\u72B6\u6001\u503C`, severity: "error" });
     }
-  } else if (typeof candidate.value === "number") {
-    if (Number.isNaN(candidate.value) || !Number.isFinite(candidate.value)) {
-      issues.push({ field: "value", message: "\u6570\u503C\u65E0\u6548", severity: "error" });
+  } else if (candidate.metricType === "work_mode") {
+    if (!["wfh", "office", "rest", "travel"].includes(String(candidate.value))) {
+      issues.push({ field: "value", message: "\u4E0D\u652F\u6301\u7684\u529E\u516C\u6A21\u5F0F\u679A\u4E3E\u503C", severity: "error" });
+    }
+  } else if (meta.category === "diet") {
+    const meal = candidate.value;
+    if (!meal || !Array.isArray(meal.items) || meal.items.length === 0) {
+      issues.push({ field: "value", message: "\u996E\u98DF\u8BB0\u5F55\u9700\u5305\u542B\u81F3\u5C11\u4E00\u9879\u98DF\u7269", severity: "error" });
+    }
+  } else if (typeof meta.min === "number" || typeof meta.max === "number") {
+    if (typeof candidate.value !== "number" || Number.isNaN(candidate.value) || !Number.isFinite(candidate.value)) {
+      issues.push({ field: "value", message: `${meta.label} \u5FC5\u987B\u4E3A\u6709\u6548\u6570\u503C`, severity: "error" });
     } else {
       if (typeof meta.min === "number" && candidate.value < meta.min) {
         issues.push({ field: "value", message: `${meta.label} \u4E0D\u80FD\u4F4E\u4E8E ${meta.min} ${meta.defaultUnit}`, severity: "error" });
@@ -275,9 +453,67 @@ function sanitizeRecordForLog(record) {
   };
 }
 
+// cloudfunctions/common/src/cloudHelpers.ts
+var DEFAULT_USER_GOALS = {
+  targetWeightKg: 75,
+  stageWeightTargetKg: 80,
+  dailySteps: 8e3,
+  dailyActiveEnergyKcal: 450,
+  dailyExerciseMinutes: 30,
+  dailyWaterMl: 2e3,
+  weeklyWorkouts: 3,
+  weeklyCardioMinutes: 120,
+  dailySleepMinutes: 450
+};
+async function safeDocGet(col, docId) {
+  try {
+    const res = await col.doc(docId).get();
+    return res?.data ?? null;
+  } catch (err) {
+    const msg = String(err?.message ?? err?.errMsg ?? err ?? "");
+    if (msg.includes("does not exist") || msg.includes("not exist") || msg.includes("not found") || msg.includes("DOCUMENT_NOT_FOUND") || err?.errCode === -502005) {
+      return null;
+    }
+    throw err;
+  }
+}
+async function resolveUserDoc(db, openId) {
+  const deterministicId = derivePublicUserId(openId);
+  const direct = await safeDocGet(db.collection("users"), deterministicId);
+  if (direct) {
+    return { docId: deterministicId, doc: direct };
+  }
+  const legacy = await db.collection("users").where({ openId }).limit(1).get();
+  if (legacy.data.length > 0) {
+    return { docId: String(legacy.data[0]._id), doc: legacy.data[0] };
+  }
+  return null;
+}
+async function fetchAllUserRecords(db, openId, options) {
+  const pageSize = 1e3;
+  const all = [];
+  let skip = 0;
+  const query = { ownerId: openId, deleted: false };
+  if (options?.startDate && options?.endDate) {
+    query.localDate = db.command.and(db.command.gte(options.startDate), db.command.lte(options.endDate));
+  } else if (options?.startDate) {
+    query.localDate = db.command.gte(options.startDate);
+  } else if (options?.endDate) {
+    query.localDate = db.command.lte(options.endDate);
+  }
+  while (true) {
+    const res = await db.collection("health_records").where(query).orderBy("occurredAt", "desc").skip(skip).limit(pageSize).get();
+    const batch = res.data ?? [];
+    all.push(...batch);
+    if (batch.length < pageSize) break;
+    skip += batch.length;
+    if (skip >= 5e4) break;
+  }
+  return all;
+}
+
 // cloudfunctions/healthRecord/src/index.ts
 import_wx_server_sdk.default.init({ env: import_wx_server_sdk.default.DYNAMIC_CURRENT_ENV });
-var db = import_wx_server_sdk.default.database();
 async function main(event) {
   const { OPENID } = import_wx_server_sdk.default.getWXContext();
   if (!OPENID) return { ok: false, error: "\u672A\u767B\u5F55" };
@@ -285,27 +521,171 @@ async function main(event) {
   if (!isolation.allowed) {
     return { ok: false, error: isolation.reason };
   }
+  const db = import_wx_server_sdk.default.database();
   const col = db.collection("health_records");
+  const publicUserId = derivePublicUserId(OPENID);
+  const userResolved = await resolveUserDoc(db, OPENID);
+  const userDocId = userResolved?.docId ?? publicUserId;
+  const userTz = typeof userResolved?.doc?.timezone === "string" ? userResolved.doc.timezone : DEFAULT_TIMEZONE;
+  const sanitizePublicRecord = (r) => ({
+    ...r,
+    ownerId: publicUserId
+  });
   if (event.action === "list") {
-    const res = await col.where({ ownerId: OPENID, deleted: false }).orderBy("occurredAt", "desc").limit(500).get();
-    return { ok: true, records: res.data };
+    const records = (await fetchAllUserRecords(db, OPENID, {
+      startDate: event.startDate,
+      endDate: event.endDate
+    })).map(sanitizePublicRecord);
+    return { ok: true, records };
+  }
+  if (event.action === "dailySummary") {
+    const targetDate = event.localDate ?? formatLocalDate(/* @__PURE__ */ new Date(), userTz);
+    const startDate = addDaysToLocalDate(targetDate, -30);
+    const records = (await fetchAllUserRecords(db, OPENID, { startDate, endDate: targetDate })).map(
+      sanitizePublicRecord
+    );
+    const goals = { ...DEFAULT_USER_GOALS, ...userResolved?.doc?.goals ?? {} };
+    const heightCm = typeof userResolved?.doc?.heightCm === "number" ? userResolved.doc.heightCm : 175;
+    const summary = computeDailySummary({
+      records,
+      localDate: targetDate,
+      goals,
+      heightCm
+    });
+    return { ok: true, summary, localDate: targetDate };
   }
   if (event.action === "delete" && event.recordId) {
-    const docRes = await col.where({ recordId: event.recordId }).limit(1).get();
-    if (docRes.data.length === 0) return { ok: false, error: "\u8BB0\u5F55\u4E0D\u5B58\u5728" };
+    const docRes = await col.where({ recordId: event.recordId, ownerId: OPENID, deleted: false }).limit(1).get();
+    if (docRes.data.length === 0) return { ok: false, error: "\u8BB0\u5F55\u4E0D\u5B58\u5728\u6216\u65E0\u6743\u64CD\u4F5C" };
     const doc = docRes.data[0];
     const check = assertOwnerIsolation(doc.ownerId, OPENID);
     if (!check.allowed) return { ok: false, error: check.reason };
-    await col.doc(doc._id).update({ data: { deleted: true, version: (doc.version ?? 1) + 1, updatedAt: (/* @__PURE__ */ new Date()).toISOString() } });
+    const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+    await db.runTransaction(async (tx) => {
+      await tx.collection("health_records").doc(String(doc._id)).update({
+        data: { deleted: true, version: (doc.version ?? 1) + 1, updatedAt: nowIso }
+      });
+      if (userResolved) {
+        await tx.collection("users").doc(userDocId).update({
+          data: { dataVersion: db.command.inc(1), updatedAt: nowIso }
+        });
+      }
+    });
     return { ok: true };
   }
+  if (event.action === "update" && event.recordId && event.value !== void 0) {
+    const docRes = await col.where({ recordId: event.recordId, ownerId: OPENID, deleted: false }).limit(1).get();
+    if (docRes.data.length === 0) return { ok: false, error: "\u8BB0\u5F55\u4E0D\u5B58\u5728\u6216\u65E0\u6743\u64CD\u4F5C" };
+    const doc = docRes.data[0];
+    const check = assertOwnerIsolation(doc.ownerId, OPENID);
+    if (!check.allowed) return { ok: false, error: check.reason };
+    const validation = validateParsedCandidate({
+      candidateId: `upd_${doc.recordId}`,
+      intent: "modify_last",
+      metricType: doc.metricType,
+      category: doc.category,
+      label: doc.metricType,
+      value: event.value,
+      unit: doc.unit ?? "",
+      displayValue: event.displayValue ?? String(event.value),
+      localDate: doc.localDate,
+      entryMode: doc.entryMode ?? "point",
+      confidence: 1,
+      needsConfirmation: false,
+      source: doc.source ?? "manual"
+    });
+    if (!validation.valid) {
+      return {
+        ok: false,
+        error: validation.issues.find((i) => i.severity === "error")?.message ?? "\u4FEE\u6539\u540E\u7684\u6570\u503C\u65E0\u6548"
+      };
+    }
+    const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+    const nextVersion = (doc.version ?? 1) + 1;
+    const nextDisplay = event.displayValue ?? `${event.value}${doc.unit ? ` ${doc.unit}` : ""}`;
+    await db.runTransaction(async (tx) => {
+      await tx.collection("health_records").doc(String(doc._id)).update({
+        data: {
+          value: event.value,
+          displayValue: nextDisplay,
+          version: nextVersion,
+          updatedAt: nowIso,
+          meta: {
+            ...doc.meta ?? {},
+            previousValue: doc.value,
+            previousDisplayValue: doc.displayValue
+          }
+        }
+      });
+      if (userResolved) {
+        await tx.collection("users").doc(userDocId).update({
+          data: { dataVersion: db.command.inc(1), updatedAt: nowIso }
+        });
+      }
+    });
+    return {
+      ok: true,
+      record: sanitizePublicRecord({
+        ...doc,
+        value: event.value,
+        displayValue: nextDisplay,
+        version: nextVersion,
+        updatedAt: nowIso
+      })
+    };
+  }
+  if (event.action === "undo") {
+    const latestRes = await col.where({ ownerId: OPENID, deleted: false }).orderBy("updatedAt", "desc").limit(1).get();
+    if (latestRes.data.length === 0) {
+      return { ok: true, undone: false };
+    }
+    const doc = latestRes.data[0];
+    const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+    const prevVal = doc.meta?.previousValue;
+    const prevDisplay = doc.meta?.previousDisplayValue;
+    await db.runTransaction(async (tx) => {
+      if (prevVal !== void 0 && prevVal !== null && (doc.version ?? 1) > 1) {
+        await tx.collection("health_records").doc(String(doc._id)).update({
+          data: {
+            value: prevVal,
+            displayValue: prevDisplay ?? doc.displayValue,
+            version: (doc.version ?? 1) + 1,
+            updatedAt: nowIso,
+            meta: { ...doc.meta ?? {}, previousValue: null, previousDisplayValue: null }
+          }
+        });
+      } else {
+        await tx.collection("health_records").doc(String(doc._id)).update({
+          data: { deleted: true, version: (doc.version ?? 1) + 1, updatedAt: nowIso }
+        });
+      }
+      if (userResolved) {
+        await tx.collection("users").doc(userDocId).update({
+          data: { dataVersion: db.command.inc(1), updatedAt: nowIso }
+        });
+      }
+    });
+    return { ok: true, undone: true, label: String(doc.displayValue ?? doc.metricType) };
+  }
   if (event.action === "commit" && Array.isArray(event.candidates)) {
+    if (event.candidates.some((c) => c.intent === "unauthorized_partner_edit")) {
+      return { ok: false, error: "\u4E0D\u80FD\u901A\u8FC7\u81EA\u7136\u8BED\u8A00\u4FEE\u6539\u4F34\u4FA3\u7684\u6570\u636E" };
+    }
     const saved = [];
     const errors = [];
     let skipped = 0;
+    const modifyTargetDocIds = /* @__PURE__ */ new Map();
+    for (const cand of event.candidates) {
+      if (cand.intent === "modify_last" && cand.diff?.targetRecordId) {
+        const found = await col.where({ recordId: cand.diff.targetRecordId, ownerId: OPENID, deleted: false }).limit(1).get();
+        if (found.data.length > 0) {
+          modifyTargetDocIds.set(cand.diff.targetRecordId, String(found.data[0]._id));
+        }
+      }
+    }
     await db.runTransaction(async (tx) => {
       const txCol = tx.collection("health_records");
-      const localTime = formatLocalTime(/* @__PURE__ */ new Date(), DEFAULT_TIMEZONE);
+      const localTime = formatLocalTime(/* @__PURE__ */ new Date(), userTz);
       const nowIso = (/* @__PURE__ */ new Date()).toISOString();
       for (let i = 0; i < event.candidates.length; i++) {
         const cand = event.candidates[i];
@@ -313,6 +693,30 @@ async function main(event) {
         if (!validation.valid) {
           errors.push(...validation.issues.filter((x) => x.severity === "error").map((x) => x.message));
           continue;
+        }
+        if (cand.intent === "modify_last" && cand.diff?.targetRecordId) {
+          const targetDocId = modifyTargetDocIds.get(cand.diff.targetRecordId);
+          if (targetDocId) {
+            const targetDoc = await safeDocGet(txCol, targetDocId);
+            if (targetDoc && targetDoc.ownerId === OPENID && !targetDoc.deleted) {
+              await txCol.doc(targetDocId).update({
+                data: {
+                  value: cand.value,
+                  displayValue: cand.displayValue,
+                  version: (targetDoc.version ?? 1) + 1,
+                  updatedAt: nowIso,
+                  meta: {
+                    ...targetDoc.meta ?? {},
+                    rawUtterance: event.rawUtterance,
+                    previousValue: targetDoc.value,
+                    previousDisplayValue: targetDoc.displayValue
+                  }
+                }
+              });
+              saved.push(String(targetDoc.recordId));
+              continue;
+            }
+          }
         }
         const idemKey = buildIdempotencyKey({
           ownerId: OPENID,
@@ -322,43 +726,48 @@ async function main(event) {
           entryMode: cand.entryMode,
           clientNonce: event.clientNonce ? `${event.clientNonce}_${i}` : void 0
         });
-        const dup = await txCol.where({ ownerId: OPENID, idempotencyKey: idemKey, deleted: false }).limit(1).get();
-        if (dup.data.length > 0) {
+        const recordDocId = `${publicUserId}_${idemKey}`;
+        const existing = await safeDocGet(txCol, recordDocId);
+        if (existing && !existing.deleted) {
           skipped++;
           continue;
         }
         const record = {
           recordId: generateId("rec"),
           ownerId: OPENID,
-          // Server-enforced ownerId
           metricType: cand.metricType,
           category: cand.category,
           value: cand.value,
           unit: cand.unit,
           displayValue: cand.displayValue,
-          occurredAt: buildIsoWithTimezone(cand.localDate, localTime, DEFAULT_TIMEZONE),
+          occurredAt: buildIsoWithTimezone(cand.localDate, localTime, userTz),
           localDate: cand.localDate,
-          timezone: DEFAULT_TIMEZONE,
+          timezone: userTz,
           source: cand.source,
           confidence: cand.confidence,
           idempotencyKey: idemKey,
           entryMode: cand.entryMode,
+          meta: {
+            rawUtterance: event.rawUtterance,
+            measurementSource: cand.measurementSource,
+            lowConfidenceReason: cand.lowConfidenceReason
+          },
           deleted: false,
           createdAt: nowIso,
           updatedAt: nowIso,
-          version: 1
+          version: existing ? (existing.version ?? 1) + 1 : 1
         };
-        await txCol.add({ data: record });
+        await txCol.doc(recordDocId).set({ data: record });
         saved.push(record.recordId);
         console.log("[healthRecord] committed", JSON.stringify(sanitizeRecordForLog(record)));
       }
-      if (saved.length > 0) {
-        await tx.collection("users").where({ openId: OPENID }).update({
-          data: { dataVersion: db.command.inc(1) }
+      if (saved.length > 0 && userResolved) {
+        await tx.collection("users").doc(userDocId).update({
+          data: { dataVersion: db.command.inc(1), updatedAt: nowIso }
         });
       }
     });
-    return { ok: true, savedIds: saved, duplicateSkipped: skipped, errors };
+    return { ok: errors.length === 0 || saved.length > 0, savedIds: saved, duplicateSkipped: skipped, errors };
   }
   return { ok: false, error: "\u4E0D\u652F\u6301\u7684\u64CD\u4F5C\u7C7B\u578B" };
 }

@@ -1,16 +1,17 @@
+import { computeAchievements } from '../calculations/achievements';
 import { computeDailySummary } from '../calculations/dailySummary';
 import { computeTrendSeries } from '../calculations/trendAnalytics';
 import { generateWeeklyReport } from '../calculations/weeklyReport';
 import { computeWorkModeComparison } from '../calculations/workModeComparison';
 import { WORK_MODE_LABELS } from '../schema/jsonSchema';
 import type {
+  AchievementSummary,
   DailySummary,
   EncouragementMessage,
   ExportBundle,
   FamilyInvite,
   FamilySpace,
   HealthRecord,
-  LabValue,
   MealValue,
   MetricType,
   ParsedFieldCandidate,
@@ -482,27 +483,26 @@ export class MockBackendEngine {
     });
   }
 
-  public getLatestLabRecords(userId: string): Array<{
-    metricType: MetricType;
-    latest: HealthRecord;
-    previous?: HealthRecord;
-  }> {
-    const labs = this.state.records
-      .filter((r) => r.ownerId === userId && !r.deleted && r.category === 'lab')
-      .sort((a, b) => b.localDate.localeCompare(a.localDate));
-
-    const grouped = new Map<MetricType, HealthRecord[]>();
-    for (const r of labs) {
-      const arr = grouped.get(r.metricType) ?? [];
-      arr.push(r);
-      grouped.set(r.metricType, arr);
-    }
-
-    const result: Array<{ metricType: MetricType; latest: HealthRecord; previous?: HealthRecord }> = [];
-    for (const [metricType, arr] of grouped.entries()) {
-      result.push({ metricType, latest: arr[0], previous: arr[1] });
-    }
-    return result;
+  public getAchievements(userId: string): AchievementSummary {
+    const user = this.state.users[userId];
+    if (!user) throw new Error('用户不存在');
+    const family = this.state.family;
+    const isBound = Boolean(family && family.memberIds.includes(userId));
+    const partnerId = isBound ? family!.memberIds.find((id) => id !== userId) : undefined;
+    const partner = partnerId ? this.state.users[partnerId] : undefined;
+    const partnerSharesActivity = Boolean(
+      partner && (partner.sharePermissions.exercise || partner.sharePermissions.goals),
+    );
+    return computeAchievements({
+      records: this.state.records.filter((r) => r.ownerId === userId),
+      goals: user.goals,
+      hasPartner: Boolean(partner),
+      partnerSharesActivity,
+      partnerRecords:
+        partner && partnerSharesActivity
+          ? this.state.records.filter((r) => r.ownerId === partner.userId)
+          : undefined,
+    });
   }
 
   // ===== Family & Field-level Privacy =====
@@ -578,7 +578,6 @@ export class MockBackendEngine {
           sleep: false,
           weight: false,
           diet: false,
-          labs: false,
         };
       }
     }
@@ -639,17 +638,6 @@ export class MockBackendEngine {
           .map((r) => (r.value as MealValue).items.join('、'))
       : null;
 
-    const latestLabs = perms.labs
-      ? this.getLatestLabRecords(partnerId).map((l) => {
-          const val = l.latest.value as LabValue;
-          return {
-            name: val.indicatorName,
-            display: `${val.numericValue ?? val.textValue ?? ''} ${val.unit}`.trim(),
-            status: val.status ?? 'unknown',
-          };
-        })
-      : null;
-
     return {
       userId: partner.userId,
       nickname: partner.nickname,
@@ -662,7 +650,6 @@ export class MockBackendEngine {
       sleepMinutes: perms.sleep ? summary.sleepMinutes : null,
       weightKg: perms.weight ? summary.weightKg : null,
       meals,
-      latestLabs,
       workModeLabel: summary.workMode ? WORK_MODE_LABELS[summary.workMode] : null,
       completedTasksToday,
     };
@@ -702,14 +689,6 @@ export class MockBackendEngine {
     return { ...user.goals };
   }
 
-  public setAiEnabled(authenticatedUserId: string, enabled: boolean): boolean {
-    const user = this.state.users[authenticatedUserId];
-    if (!user) throw new Error('用户不存在');
-    user.aiEnabled = enabled;
-    user.updatedAt = new Date().toISOString();
-    return user.aiEnabled;
-  }
-
   public getReminders(authenticatedUserId: string): ReminderItem[] {
     return structuredClone(this.state.reminders.filter((r) => r.ownerId === authenticatedUserId));
   }
@@ -718,7 +697,7 @@ export class MockBackendEngine {
     authenticatedUserId: string,
     title: string,
     dueDate: string,
-    type: ReminderItem['type'] = 'lab_review',
+    type: ReminderItem['type'] = 'habit',
     authorized = false,
   ): ReminderItem {
     const item: ReminderItem = {

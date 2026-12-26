@@ -1,4 +1,7 @@
 Component({
+  options: {
+    styleIsolation: 'apply-shared',
+  },
   properties: {
     activityRatio: { type: Number, value: -1 },
     exerciseRatio: { type: Number, value: -1 },

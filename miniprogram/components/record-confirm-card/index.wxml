@@ -1,19 +1,67 @@
 <view class="confirm-box" wx:if="{{result}}">
   <view class="warn-bar" wx:for="{{result.warnings}}" wx:key="*this">{{item}}</view>
-  <view class="cand-row {{item.confidence < 0.75 ? 'low-conf' : ''}}" wx:for="{{result.candidates}}" wx:key="candidateId">
+
+  <view
+    class="cand-row {{item.confidence < 0.75 ? 'low-conf' : ''}}"
+    wx:for="{{editableCandidates}}"
+    wx:key="candidateId"
+  >
     <view class="cand-top">
-      <text class="cand-label">{{item.label}}</text>
-      <text class="pill">{{item.localDate}}</text>
+      <view class="cand-meta">
+        <text class="cand-label">{{item.label}}</text>
+        <text class="pill">{{item.localDate}}</text>
+      </view>
+      <text class="cand-del" data-idx="{{index}}" bindtap="onRemoveCandidate">删除</text>
     </view>
-    <text class="cand-val" wx:if="{{!item.diff}}">{{item.displayValue}}</text>
-    <text class="cand-val" wx:if="{{item.diff}}">{{item.diff.beforeDisplay}} → {{item.diff.afterDisplay}}</text>
+
+    <view class="cand-main">
+      <text class="cand-val" wx:if="{{!item.diff}}">{{item.displayValue}}</text>
+      <text class="cand-val" wx:if="{{item.diff}}">{{item.diff.beforeDisplay}} → {{item.diff.afterDisplay}}</text>
+    </view>
+
+    <!-- 数值可内联微调 -->
+    <view class="cand-edit-row" wx:if="{{item.isNumericEditable}}">
+      <text class="muted">修改数值：</text>
+      <input
+        class="cand-num-input"
+        type="digit"
+        value="{{item.editableNumber}}"
+        data-idx="{{index}}"
+        bindinput="onEditNumericValue"
+      />
+      <text class="muted" wx:if="{{item.editUnitHint}}">{{item.editUnitHint}}</text>
+    </view>
+
+    <!-- kg / 斤 单位消歧切换 -->
+    <view class="unit-disambig" wx:if="{{item.ambiguityUnitOptions && item.ambiguityUnitOptions.length > 0}}">
+      <text class="muted">确认单位：</text>
+      <view
+        wx:for="{{item.ambiguityUnitOptions}}"
+        wx:for-item="uOpt"
+        wx:for-index="uIdx"
+        wx:key="*this"
+        class="unit-pill {{item.selectedUnit === uOpt ? 'active' : ''}}"
+        data-idx="{{index}}"
+        data-unit="{{uOpt}}"
+        bindtap="onSelectUnit"
+      >
+        {{uOpt === 'kg' ? '公斤 (kg)' : '斤 (自动÷2)'}}
+      </view>
+    </view>
+
     <text class="muted" wx:if="{{item.lowConfidenceReason}}">{{item.lowConfidenceReason}}</text>
   </view>
+
+  <view class="muted empty-tip" wx:if="{{result.candidates && result.candidates.length > 0 && editableCandidates.length === 0}}">
+    已移除全部候选项，可重新输入解析。
+  </view>
+
   <button
-    wx:if="{{result.candidates.length > 0 && !result.unauthorizedBlocked}}"
+    wx:if="{{editableCandidates.length > 0 && !result.unauthorizedBlocked}}"
     class="confirm-btn"
+    disabled="{{saving}}"
     bindtap="onConfirmAll"
   >
-    确认保存（{{result.candidates.length}} 项）
+    {{saving ? '正在保存…' : '确认保存（' + editableCandidates.length + ' 项）'}}
   </button>
 </view>

@@ -24,16 +24,73 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 12rpx;
+}
+.cand-meta {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
 }
 .cand-label {
   font-size: 24rpx;
   color: var(--text-secondary);
 }
+.cand-del {
+  font-size: 22rpx;
+  color: #c65d47;
+  padding: 6rpx 14rpx;
+  border-radius: 999rpx;
+  background: rgba(198, 93, 71, 0.12);
+}
+.cand-main {
+  margin-top: 6rpx;
+}
 .cand-val {
   display: block;
   font-size: 32rpx;
   font-weight: 600;
-  margin-top: 6rpx;
+}
+.cand-edit-row {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  margin-top: 12rpx;
+}
+.cand-num-input {
+  width: 180rpx;
+  height: 60rpx;
+  padding: 0 16rpx;
+  border-radius: 12rpx;
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-size: 26rpx;
+  border: 1rpx solid var(--border-hairline);
+}
+.unit-disambig {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12rpx;
+  margin-top: 12rpx;
+}
+.unit-pill {
+  font-size: 22rpx;
+  padding: 8rpx 20rpx;
+  border-radius: 999rpx;
+  background: var(--bg-card);
+  color: var(--text-secondary);
+  border: 1rpx solid var(--border-hairline);
+}
+.unit-pill.active {
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+  border-color: var(--color-primary);
+  font-weight: 600;
+}
+.empty-tip {
+  display: block;
+  text-align: center;
+  padding: 16rpx 0;
 }
 .confirm-btn {
   margin-top: 16rpx;

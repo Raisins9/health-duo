@@ -13,8 +13,6 @@ describe('90-day synthetic dataset', () => {
     expect(linDates.size).toBe(90);
     expect(suDates.size).toBe(90);
     expect(linRecords.some((r) => r.metricType === 'device_worn' && r.value === false)).toBe(true);
-    expect(linRecords.filter((r) => r.category === 'lab').length).toBeGreaterThanOrEqual(20);
     expect(suRecords.some((r) => r.localDate === seed.todayDate && r.metricType === 'weight')).toBe(false);
-    expect(JSON.stringify(seed.records)).toContain('合成示例医院');
   });
 });

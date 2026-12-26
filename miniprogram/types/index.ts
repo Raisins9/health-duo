@@ -3,7 +3,6 @@ export type {
   EncouragementMessage,
   FamilySpace,
   HealthRecord,
-  ImageValidationResult,
   ParseHealthResult,
   ParsedFieldCandidate,
   PartnerSnapshot,

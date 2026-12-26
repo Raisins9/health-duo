@@ -34,6 +34,7 @@ __export(index_exports, {
   main: () => main
 });
 module.exports = __toCommonJS(index_exports);
+var import_node_crypto = __toESM(require("node:crypto"));
 var import_wx_server_sdk = __toESM(require("wx-server-sdk"));
 
 // shared/schema/jsonSchema.ts
@@ -137,8 +138,31 @@ function buildImageFingerprint(rawContent, imageType, localDate) {
   const normalized = rawContent.replace(/\s+/g, " ").trim().toLowerCase();
   return `img_${computeSimpleHash(`${imageType}|${localDate ?? ""}|${normalized}`)}`;
 }
+function derivePublicUserId(openId) {
+  return `usr_${computeSimpleHash(`health_duo_uid_v1|${openId}`)}`;
+}
+function isOwnedTempFileId(fileID, openId, folder) {
+  if (typeof fileID !== "string" || !fileID.startsWith("cloud://")) return false;
+  const match = /^cloud:\/\/[^/]+\/(.+)$/.exec(fileID);
+  if (!match) return false;
+  const objectPath = match[1];
+  if (!objectPath || objectPath.includes("..") || objectPath.includes("//") || objectPath.includes("\\") || /[?#\s]/.test(objectPath)) {
+    return false;
+  }
+  const expectedPrefix = `${folder}/${derivePublicUserId(openId)}/`;
+  if (!objectPath.startsWith(expectedPrefix)) return false;
+  const filename = objectPath.slice(expectedPrefix.length);
+  return filename.length > 0 && !filename.includes("/");
+}
 
 // shared/validation/recordValidator.ts
+var LOCAL_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+function isValidLocalDate(dateStr) {
+  if (!LOCAL_DATE_RE.test(dateStr)) return false;
+  const [y, m, d] = dateStr.split("-").map((n) => Number.parseInt(n, 10));
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}
 function evaluateLabStatus(metricType, numericValue, textValue, refMin, refMax) {
   if (metricType === "lab_h_pylori") {
     if (!textValue) return "unknown";
@@ -154,6 +178,87 @@ function evaluateLabStatus(metricType, numericValue, textValue, refMin, refMax) 
   if (typeof min === "number" && numericValue < min) return "below_range";
   if (typeof min === "number" || typeof max === "number") return "normal";
   return "unknown";
+}
+function validateParsedCandidate(candidate) {
+  const issues = [];
+  const meta = METRIC_META_MAP[candidate.metricType];
+  if (!meta) {
+    issues.push({ field: "metricType", message: `\u4E0D\u652F\u6301\u7684\u6307\u6807\u7C7B\u578B: ${candidate.metricType}`, severity: "error" });
+    return { valid: false, issues };
+  }
+  if (!isValidLocalDate(candidate.localDate)) {
+    issues.push({ field: "localDate", message: `\u65E5\u671F\u683C\u5F0F\u65E0\u6548: ${candidate.localDate}`, severity: "error" });
+  }
+  if (candidate.confidence < 0 || candidate.confidence > 1 || Number.isNaN(candidate.confidence)) {
+    issues.push({ field: "confidence", message: "\u7F6E\u4FE1\u5EA6\u5FC5\u987B\u5728 0 \u5230 1 \u4E4B\u95F4", severity: "error" });
+  }
+  if (candidate.metricType === "blood_pressure") {
+    const bp = candidate.value;
+    if (!bp || typeof bp.systolic !== "number" || typeof bp.diastolic !== "number") {
+      issues.push({ field: "value", message: "\u8840\u538B\u9700\u8981\u540C\u65F6\u5305\u542B\u6536\u7F29\u538B\u548C\u8212\u5F20\u538B", severity: "error" });
+    } else if (bp.systolic < 60 || bp.systolic > 260 || bp.diastolic < 30 || bp.diastolic > 160) {
+      issues.push({ field: "value", message: "\u8840\u538B\u6570\u503C\u8D85\u51FA\u5E38\u89C1\u751F\u7406\u8303\u56F4\uFF0C\u8BF7\u590D\u6838", severity: "error" });
+    } else if (bp.systolic <= bp.diastolic) {
+      issues.push({ field: "value", message: "\u6536\u7F29\u538B\u5E94\u5927\u4E8E\u8212\u5F20\u538B\uFF0C\u8BF7\u786E\u8BA4\u987A\u5E8F", severity: "error" });
+    }
+  } else if (candidate.metricType === "sleep") {
+    const sl = candidate.value;
+    if (!sl || typeof sl.durationMinutes !== "number" || sl.durationMinutes < 10 || sl.durationMinutes > 1200) {
+      issues.push({ field: "value", message: "\u7761\u7720\u65F6\u957F\u8D85\u51FA\u5408\u7406\u8303\u56F4\uFF0810~1200 \u5206\u949F\uFF09", severity: "error" });
+    }
+  } else if (candidate.metricType === "strength_training" || candidate.metricType === "cardio_training" || candidate.metricType === "outdoor_activity") {
+    const wk = candidate.value;
+    if (!wk || !wk.activityName || typeof wk.durationMinutes !== "number" || wk.durationMinutes < 1 || wk.durationMinutes > 600) {
+      issues.push({ field: "value", message: "\u8FD0\u52A8\u8BB0\u5F55\u9700\u5305\u542B\u540D\u79F0\u548C\u6709\u6548\u65F6\u957F", severity: "error" });
+    }
+  } else if (meta.category === "lab") {
+    const lab = candidate.value;
+    if (!lab || !lab.textValue && typeof lab.numericValue !== "number") {
+      issues.push({ field: "value", message: "\u4F53\u68C0\u6307\u6807\u9700\u8981\u6709\u6548\u6570\u503C\u6216\u5B9A\u6027\u7ED3\u679C", severity: "error" });
+    } else if (typeof lab.numericValue === "number") {
+      if (typeof meta.min === "number" && lab.numericValue < meta.min) {
+        issues.push({ field: "value", message: `${meta.label} \u6570\u503C\u8FC7\u4F4E\uFF0C\u8BF7\u590D\u6838`, severity: "error" });
+      }
+      if (typeof meta.max === "number" && lab.numericValue > meta.max) {
+        issues.push({ field: "value", message: `${meta.label} \u6570\u503C\u8FC7\u9AD8\uFF0C\u8BF7\u590D\u6838`, severity: "error" });
+      }
+    }
+  } else if (candidate.metricType === "device_worn" || candidate.metricType === "stayed_up_late") {
+    if (typeof candidate.value !== "boolean") {
+      issues.push({ field: "value", message: `${meta.label} \u5FC5\u987B\u4E3A\u5E03\u5C14\u72B6\u6001\u503C`, severity: "error" });
+    }
+  } else if (candidate.metricType === "work_mode") {
+    if (!["wfh", "office", "rest", "travel"].includes(String(candidate.value))) {
+      issues.push({ field: "value", message: "\u4E0D\u652F\u6301\u7684\u529E\u516C\u6A21\u5F0F\u679A\u4E3E\u503C", severity: "error" });
+    }
+  } else if (meta.category === "diet") {
+    const meal = candidate.value;
+    if (!meal || !Array.isArray(meal.items) || meal.items.length === 0) {
+      issues.push({ field: "value", message: "\u996E\u98DF\u8BB0\u5F55\u9700\u5305\u542B\u81F3\u5C11\u4E00\u9879\u98DF\u7269", severity: "error" });
+    }
+  } else if (typeof meta.min === "number" || typeof meta.max === "number") {
+    if (typeof candidate.value !== "number" || Number.isNaN(candidate.value) || !Number.isFinite(candidate.value)) {
+      issues.push({ field: "value", message: `${meta.label} \u5FC5\u987B\u4E3A\u6709\u6548\u6570\u503C`, severity: "error" });
+    } else {
+      if (typeof meta.min === "number" && candidate.value < meta.min) {
+        issues.push({ field: "value", message: `${meta.label} \u4E0D\u80FD\u4F4E\u4E8E ${meta.min} ${meta.defaultUnit}`, severity: "error" });
+      }
+      if (typeof meta.max === "number" && candidate.value > meta.max) {
+        issues.push({ field: "value", message: `${meta.label} \u4E0D\u80FD\u9AD8\u4E8E ${meta.max} ${meta.defaultUnit}`, severity: "error" });
+      }
+    }
+  }
+  if (candidate.confidence < 0.75) {
+    issues.push({
+      field: "confidence",
+      message: candidate.lowConfidenceReason ?? "\u7F6E\u4FE1\u5EA6\u8F83\u4F4E\uFF0C\u8BF7\u786E\u8BA4\u540E\u518D\u4FDD\u5B58",
+      severity: "warning"
+    });
+  }
+  return {
+    valid: !issues.some((i) => i.severity === "error"),
+    issues
+  };
 }
 
 // shared/parser/imageExtractionValidator.ts
@@ -203,7 +308,7 @@ function validateImageExtraction(params) {
       numericVal = Number.parseFloat(ratioMatch[1]);
       parsedNote = `\u5DF2\u4ECE\u300C${ratioMatch[1]}/${ratioMatch[2]}\u300D\u62C6\u5206\u5B9E\u9645\u5B8C\u6210\u503C ${ratioMatch[1]}\uFF0C\u5FFD\u7565\u76EE\u6807 ${ratioMatch[2]}`;
     } else if (numericVal === null && typeof block.value === "string") {
-      const m = block.value.match(/(\d+(?:\.\d+)?)/);
+      const m = block.value.replace(/,/g, "").match(/(\d+(?:\.\d+)?)/);
       if (m) numericVal = Number.parseFloat(m[1]);
     }
     let metricType = block.metricTypeHint;
@@ -262,7 +367,7 @@ function validateImageExtraction(params) {
       entryMode = metricType === "weight" || metricType === "body_fat" ? "point" : block.contextHint === "single_workout" ? "point" : "cumulative";
       displayValue = `${finalValue} ${block.unit ?? meta.defaultUnit}`;
     }
-    acceptedCandidates.push({
+    const candidate = {
       candidateId: generateId("imgc"),
       intent: "create",
       metricType,
@@ -278,7 +383,17 @@ function validateImageExtraction(params) {
       lowConfidenceReason: parsedNote,
       source: "image_ocr",
       measurementSource: `${params.imageType} \u622A\u56FE\u8BC6\u522B`
-    });
+    };
+    const check = validateParsedCandidate(candidate);
+    if (!check.valid) {
+      ignoredBlocks.push({
+        label: block.label,
+        rawText: block.rawText,
+        reason: check.issues.find((i) => i.severity === "error")?.message ?? "\u8BC6\u522B\u7ED3\u679C\u672A\u901A\u8FC7\u6570\u503C\u8303\u56F4\u6821\u9A8C"
+      });
+      continue;
+    }
+    acceptedCandidates.push(candidate);
   }
   return {
     imageType: params.imageType,
@@ -291,26 +406,247 @@ function validateImageExtraction(params) {
   };
 }
 
+// cloudfunctions/common/src/cloudHelpers.ts
+async function safeDocGet(col, docId) {
+  try {
+    const res = await col.doc(docId).get();
+    return res?.data ?? null;
+  } catch (err) {
+    const msg = String(err?.message ?? err?.errMsg ?? err ?? "");
+    if (msg.includes("does not exist") || msg.includes("not exist") || msg.includes("not found") || msg.includes("DOCUMENT_NOT_FOUND") || err?.errCode === -502005) {
+      return null;
+    }
+    throw err;
+  }
+}
+async function resolveUserDoc(db, openId) {
+  const deterministicId = derivePublicUserId(openId);
+  const direct = await safeDocGet(db.collection("users"), deterministicId);
+  if (direct) {
+    return { docId: deterministicId, doc: direct };
+  }
+  const legacy = await db.collection("users").where({ openId }).limit(1).get();
+  if (legacy.data.length > 0) {
+    return { docId: String(legacy.data[0]._id), doc: legacy.data[0] };
+  }
+  return null;
+}
+async function checkAiQuotaStatus(db, openId, userDoc, now = /* @__PURE__ */ new Date()) {
+  const userDocId = derivePublicUserId(openId);
+  const monthKey = now.toISOString().slice(0, 7);
+  const minuteKey = now.toISOString().slice(0, 16);
+  const usageDocId = `${userDocId}_${monthKey}`;
+  const monthlyQuota = Number(userDoc?.aiMonthlyQuota ?? process.env.AI_MONTHLY_QUOTA_PER_USER ?? 120);
+  const rateLimitPerMinute = Number(process.env.AI_RATE_LIMIT_PER_MINUTE ?? 10);
+  const usageDoc = await safeDocGet(db.collection("ai_usage"), usageDocId);
+  const usedThisMonth = typeof usageDoc?.count === "number" ? usageDoc.count : 0;
+  const minuteCount = usageDoc?.minuteKey === minuteKey && typeof usageDoc?.minuteCount === "number" ? usageDoc.minuteCount : 0;
+  if (!userDoc?.aiEnabled) {
+    return {
+      allowed: false,
+      monthKey,
+      usageDocId,
+      usedThisMonth,
+      monthlyQuota,
+      minuteKey,
+      minuteCount,
+      rateLimitPerMinute,
+      code: "AI_DISABLED",
+      reason: "AI \u8F85\u52A9\u8BC6\u522B\u672A\u5F00\u542F\uFF0C\u8BF7\u5728\u300C\u6211\u7684\u300D\u4E2D\u660E\u786E\u6388\u6743\u540E\u518D\u542F\u7528\u3002"
+    };
+  }
+  if (usedThisMonth >= monthlyQuota) {
+    return {
+      allowed: false,
+      monthKey,
+      usageDocId,
+      usedThisMonth,
+      monthlyQuota,
+      minuteKey,
+      minuteCount,
+      rateLimitPerMinute,
+      code: "AI_QUOTA_EXCEEDED",
+      reason: `\u672C\u6708 AI \u8C03\u7528\u989D\u5EA6\uFF08${monthlyQuota} \u6B21\uFF09\u5DF2\u7528\u5B8C\u3002`
+    };
+  }
+  if (minuteCount >= rateLimitPerMinute) {
+    return {
+      allowed: false,
+      monthKey,
+      usageDocId,
+      usedThisMonth,
+      monthlyQuota,
+      minuteKey,
+      minuteCount,
+      rateLimitPerMinute,
+      code: "AI_RATE_LIMITED",
+      reason: "AI \u8C03\u7528\u8FC7\u4E8E\u9891\u7E41\uFF0C\u8BF7 1 \u5206\u949F\u540E\u518D\u8BD5\u3002"
+    };
+  }
+  return {
+    allowed: true,
+    monthKey,
+    usageDocId,
+    usedThisMonth,
+    monthlyQuota,
+    minuteKey,
+    minuteCount,
+    rateLimitPerMinute
+  };
+}
+async function recordAiUsage(db, openId, status) {
+  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+  await db.runTransaction(async (tx) => {
+    const existing = await safeDocGet(tx.collection("ai_usage"), status.usageDocId);
+    const nextCount = (typeof existing?.count === "number" ? existing.count : 0) + 1;
+    const nextMinuteCount = existing?.minuteKey === status.minuteKey && typeof existing?.minuteCount === "number" ? existing.minuteCount + 1 : 1;
+    await tx.collection("ai_usage").doc(status.usageDocId).set({
+      data: {
+        ownerId: openId,
+        monthKey: status.monthKey,
+        count: nextCount,
+        minuteKey: status.minuteKey,
+        minuteCount: nextMinuteCount,
+        updatedAt: nowIso
+      }
+    });
+  });
+}
+
 // cloudfunctions/recognizeImage/src/index.ts
 import_wx_server_sdk.default.init({ env: import_wx_server_sdk.default.DYNAMIC_CURRENT_ENV });
+var MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+function inferImageMime(fileID) {
+  const lower = fileID.toLowerCase();
+  if (lower.endsWith(".png")) return "image/png";
+  if (lower.endsWith(".webp")) return "image/webp";
+  return "image/jpeg";
+}
+function parseVisionBlocks(rawContent) {
+  const cleaned = rawContent.replace(/^```json\s*/i, "").replace(/```\s*$/i, "").trim();
+  const parsed = JSON.parse(cleaned);
+  if (Array.isArray(parsed)) return parsed;
+  if (parsed && Array.isArray(parsed.blocks)) return parsed.blocks;
+  return [];
+}
 async function main(event) {
   const { OPENID } = import_wx_server_sdk.default.getWXContext();
   if (!OPENID) return { ok: false, error: "\u672A\u767B\u5F55" };
+  if (!event.fileID || !isOwnedTempFileId(event.fileID, OPENID, "tmp_images")) {
+    return {
+      ok: false,
+      code: "FORBIDDEN_FILE_ID",
+      error: "\u975E\u6CD5\u6216\u975E\u672C\u4EBA\u7684\u4E34\u65F6\u56FE\u7247\u8DEF\u5F84\uFF0C\u5DF2\u62D2\u7EDD\u8BBF\u95EE"
+    };
+  }
+  const verifiedFileID = event.fileID;
+  const db = import_wx_server_sdk.default.database();
   try {
-    const blocks = event.mockBlocks ?? [];
+    const userResolved = await resolveUserDoc(db, OPENID);
+    const quota = await checkAiQuotaStatus(db, OPENID, userResolved?.doc ?? null);
+    if (!quota.allowed) {
+      return {
+        ok: false,
+        code: quota.code,
+        error: quota.reason ?? "AI \u622A\u56FE\u8BC6\u522B\u672A\u6388\u6743\u6216\u989D\u5EA6\u5DF2\u7528\u5B8C"
+      };
+    }
+    const visionProvider = (process.env.VISION_PROVIDER || "").trim().toLowerCase();
+    const visionBaseUrl = (process.env.VISION_API_BASE_URL || "").trim();
+    const visionApiKey = (process.env.VISION_API_KEY || "").trim();
+    const visionModel = (process.env.VISION_MODEL || "").trim();
+    if (visionProvider !== "openai_compatible" || !visionBaseUrl || !visionApiKey || !visionModel) {
+      return {
+        ok: false,
+        code: "VISION_NOT_CONFIGURED",
+        error: "\u4E91\u7AEF\u56FE\u7247\u89C6\u89C9\u8BC6\u522B\u670D\u52A1\u5C1A\u672A\u914D\u7F6E\uFF0C\u6682\u4E0D\u652F\u6301\u622A\u56FE\u8BC6\u522B\uFF0C\u8BF7\u6539\u7528\u8BED\u97F3\u6216\u6587\u5B57\u8BB0\u5F55\u3002"
+      };
+    }
+    const dl = await import_wx_server_sdk.default.downloadFile({ fileID: verifiedFileID });
+    const imgBuf = dl?.fileContent;
+    if (!imgBuf || imgBuf.length === 0) {
+      return { ok: false, code: "EMPTY_IMAGE", error: "\u56FE\u7247\u6587\u4EF6\u4E3A\u7A7A\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9" };
+    }
+    if (imgBuf.length > MAX_IMAGE_BYTES) {
+      return { ok: false, code: "IMAGE_TOO_LARGE", error: "\u56FE\u7247\u4F53\u79EF\u8D85\u8FC7 5MB \u4E0A\u9650\uFF0C\u8BF7\u538B\u7F29\u540E\u91CD\u8BD5" };
+    }
+    const imageSha256 = import_node_crypto.default.createHash("sha256").update(imgBuf).digest("hex");
+    const publicUserId = derivePublicUserId(OPENID);
+    const mime = inferImageMime(verifiedFileID);
+    const dataUrl = `data:${mime};base64,${imgBuf.toString("base64")}`;
+    const controller = new AbortController();
+    const timeoutMs = Number(process.env.VISION_TIMEOUT_MS || 15e3);
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    let resp;
+    try {
+      const endpoint = `${visionBaseUrl.replace(/\/$/, "")}/chat/completions`;
+      resp = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${visionApiKey}`
+        },
+        body: JSON.stringify({
+          model: visionModel,
+          temperature: 0,
+          response_format: { type: "json_object" },
+          messages: [
+            {
+              role: "system",
+              content: '\u4F60\u662F\u5065\u5EB7\u622A\u56FE\u5B57\u6BB5\u63D0\u53D6\u5668\u3002\u8BF7\u4ECE\u56FE\u7247\u4E2D\u63D0\u53D6\u53EF\u89C1\u5065\u5EB7\u6570\u503C\u5757\uFF0C\u4EC5\u8F93\u51FA\u5408\u6CD5 JSON\uFF1A{"blocks":[{"label":"\u5B57\u6BB5\u6807\u7B7E","rawText":"\u539F\u6587","value":\u6570\u503C\u6216\u5B57\u7B26\u4E32,"unit":"\u5355\u4F4D","contextHint":"today"|"7d_avg"|"year_avg"|"goal"|"total_energy"|"active_energy"|"single_workout"|"daily_total"|"unknown"}]}\u3002\u4E0D\u8981\u7F16\u9020\u56FE\u7247\u4E2D\u4E0D\u5B58\u5728\u7684\u6570\u636E\uFF0C\u4E0D\u8981\u8F93\u51FA\u533B\u7597\u8BCA\u65AD\u3002'
+            },
+            {
+              role: "user",
+              content: [
+                { type: "text", text: `\u622A\u56FE\u7C7B\u578B\uFF1A${event.imageType}\uFF0C\u76EE\u6807\u65E5\u671F\uFF1A${event.localDate}` },
+                { type: "image_url", image_url: { url: dataUrl } }
+              ]
+            }
+          ]
+        }),
+        signal: controller.signal
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+    if (!resp.ok) {
+      return {
+        ok: false,
+        code: "VISION_HTTP_ERROR",
+        error: `\u89C6\u89C9\u8BC6\u522B\u670D\u52A1\u8BF7\u6C42\u5931\u8D25\uFF08HTTP ${resp.status}\uFF09\uFF0C\u8BF7\u6539\u7528\u6587\u5B57\u8BB0\u5F55`
+      };
+    }
+    await recordAiUsage(db, OPENID, quota);
+    const body = await resp.json();
+    const content = body?.choices?.[0]?.message?.content ?? "";
+    const blocks = content ? parseVisionBlocks(content) : [];
+    const preValidation = validateImageExtraction({
+      imageType: event.imageType,
+      localDate: event.localDate,
+      blocks,
+      rawTextForFingerprint: imageSha256
+    });
+    const fpDoc = await safeDocGet(db.collection("import_fingerprints"), `${publicUserId}_${preValidation.fingerprint}`);
+    const existingFingerprints = fpDoc ? /* @__PURE__ */ new Set([preValidation.fingerprint]) : /* @__PURE__ */ new Set();
     const validation = validateImageExtraction({
       imageType: event.imageType,
       localDate: event.localDate,
-      blocks
+      blocks,
+      existingFingerprints,
+      rawTextForFingerprint: imageSha256
     });
     return { ok: true, validation };
+  } catch {
+    return {
+      ok: false,
+      code: "VISION_RUNTIME_ERROR",
+      error: "\u622A\u56FE\u8BC6\u522B\u670D\u52A1\u6682\u65F6\u4E0D\u53EF\u7528\uFF0C\u8BF7\u6539\u7528\u6587\u5B57\u8BB0\u5F55"
+    };
   } finally {
-    if (event.fileID) {
-      try {
-        await import_wx_server_sdk.default.deleteFile({ fileList: [event.fileID] });
-      } catch {
-        console.warn("[recognizeImage] temp image cleanup skipped");
-      }
+    try {
+      await import_wx_server_sdk.default.deleteFile({ fileList: [verifiedFileID] });
+    } catch {
+      console.warn("[recognizeImage] temp image cleanup skipped");
     }
   }
 }

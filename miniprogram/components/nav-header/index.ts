@@ -1,6 +1,9 @@
 import { getSafeAreaMetrics } from '../../utils/systemInfo';
 
 Component({
+  options: {
+    styleIsolation: 'apply-shared',
+  },
   properties: {
     title: { type: String, value: '' },
     subtitle: { type: String, value: '' },

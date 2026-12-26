@@ -1,72 +1,44 @@
-# 两人好（Health Duo）— 系统架构设计（ARCHITECTURE）
+# 两人好（Health Duo）— 系统架构设计（ARCHITECTURE — v1.0 最基本版）
 
-## 1. 整体架构（双端同源 + 极简低成本）
+## 1. 极简零 AI 成本架构
 
-为了避免两人使用场景引入 Redis、独立服务器或微服务，整体采用 **原生微信小程序 + 微信云开发 CloudBase（Serverless）+ 共享 TypeScript 业务内核** 架构。
+最基本版以“**稳定上线、零第三方 AI 费用、非医疗合规**”为目标，采用 **原生微信小程序 + CloudBase（7 个云函数 + 8 个集合）+ 共享 TypeScript 业务内核** 架构：
 
 ```text
 ┌──────────────────────────────────────────────────────────┐
 │  客户端层                                                  │
 │  ├── miniprogram/ (原生小程序 + TS + TDesign + Canvas 2D)  │
-│  └── web-preview/ (Vite + TS + Vanilla CSS 浏览器预览版)   │
+│  └── web-preview/ (Vite + TS 浏览器交互预览版)             │
 └──────────────────────────┬───────────────────────────────┘
-                           │ apiClient (自动切换 live / mock)
+                           │ 全异步 apiClient (生产不含 shared/mock/)
 ┌──────────────────────────▼───────────────────────────────┐
 │  共享业务内核 shared/                                      │
-│  ├── schema / validation (JSON Schema & 生理范围校验)      │
-│  ├── parser (中文数字 / 日期 / 单位 / 意图 / 规则主引擎)    │
-│  ├── parser/llmExtractor (脱敏大模型适配器 + 规则回退)      │
-│  ├── parser/imageExtractionValidator (截图防误识与防重)    │
-│  ├── calculations (BMI / 7日均线 / 覆盖率 / 办公对比/周报) │
-│  └── mock (90天双人合成数据 + 事务级 Mock 云引擎)           │
+│  ├── schema / validation (日常指标 Schema & 强类型校验)    │
+│  ├── parser (中文数字 / 单位 / 跨日睡眠 / 纯规则解析器)    │
+│  └── calculations (BMI / 7日均线 / 办公对比 / 周报 / 成就) │
 └──────────────────────────┬───────────────────────────────┘
                            │ scripts/sync-shared.mjs (同步 + esbuild)
 ┌──────────────────────────▼───────────────────────────────┐
-│  云开发后端 cloudfunctions/ (9 个云函数)                    │
-│  auth / family / healthRecord / speechToText /           │
-│  parseHealthInput / recognizeImage / statistics /        │
-│  report / export                                         │
+│  云开发后端 cloudfunctions/ (7 个活跃云函数)                │
+│  auth / family / healthRecord / parseHealthInput /       │
+│  statistics / report / export                            │
 └──────────────────────────┬───────────────────────────────┘
                            │
 ┌──────────────────────────▼───────────────────────────────┐
-│  微信云数据库 CloudBase DB + 临时云存储（处理完即删）        │
+│  微信云数据库 CloudBase DB (8 个 ADMINONLY 集合)           │
 └──────────────────────────────────────────────────────────┘
 ```
 
-## 2. 可替换 Provider 接口设计
+## 2. 关键技术设计
 
-1. **`ISpeechProvider`（语音转文字，与健康解析严格解耦）**：
-   - `WechatSISpeechProvider`：优先使用微信官方「同声传译」插件（AppID: `wx069ba97219f66d99`，免费、实时流式转写）。因未开通插件的测试号直接写入 `app.json` 会阻断编译，采用运行时动态 `requirePlugin('WechatSI')` 检测。
-   - `CloudAsrSpeechProvider`：WechatSI 不可用时，使用 `wx.getRecorderManager()` 录制 16kHz 音频上传临时云存储，调用 `speechToText` 云函数接入腾讯云 ASR，识别完毕在 `finally` 块中立即删除临时音频。
-   - `TextFallback`：麦克风权限拒绝、无网络或离线时无缝切换纯文字输入。
-
-2. **`LlmProvider`（复杂语义结构化提取）**：
-   - **规则优先**：简单数字、常见多指标、饮水增量/累计、跨日睡眠、修改纠错均在本地规则引擎完成（耗时 < 5ms，成本 ¥0）。
-   - **按需增强**：仅在规则引擎未完全命中或置信度低于阈值、且用户已开启 AI 授权、且月度额度未超限时调用。
-   - **隐私脱敏**：发往大模型前剥离 `ownerId`、`openId`、昵称与医院名等无关个人信息。
-   - **失败回退**：超时、429 或网络异常时自动返回规则解析结果，绝不阻塞记录流程。
-
-3. **`VisionProvider`（健康截图多模态识别）**：
-   - 统一输出 `ImageCandidate[]`，必须经过 `imageExtractionValidator` 校验（拦截全年/7日平均、区分热量目标与实际动态消耗、指纹防重），且云函数在 `finally` 中删除临时截图。
-
-## 3. 离线队列与幂等设计
-
-- 小程序与浏览器预览版共享 `appStore` 离线队列：无网络时记录先写入本地存储并生成 `idempotencyKey`；网络恢复后按序重放至 `healthRecord` 云函数，服务端依据 `(ownerId, idempotencyKey)` 唯一索引去重，杜绝重复写入。
-
-## 4. 跨端共享构建机制（`scripts/sync-shared.mjs`）
-
-- 将 `shared/` 原样同步到 `miniprogram/shared/`，适配微信开发者工具 `miniprogramRoot` 编译限制。
-- 使用 `esbuild` 将 `cloudfunctions/<name>/src/index.ts`（含所引用的 `shared/` 模块）打包为独立的 CommonJS `cloudfunctions/<name>/index.js`，同时生成 `package.json`（声明 `wx-server-sdk` 依赖），可直接右键上传部署。
-
-## 5. 双人家庭月度成本估算（人民币）
-
-| 资源项 | 双人日常用量估算 | 单价 / 免费额度参考 | 预估月成本 |
-| --- | --- | --- | --- |
-| 微信云开发基础版 / 体验额度 | 2 人每日约 40 次读写，月计 ~1,200 次 | 个人体验版或基础套餐 | **¥0 ~ ¥19.9 / 月** |
-| 微信同声传译插件（WechatSI） | 每日 6~10 次语音，月计 ~250 次 | 官方插件配额内免费 | **¥0 / 月** |
-| 腾讯云一句话识别 ASR（备用） | 仅插件降级时使用，~250 次/月 | 免费资源包或约 ¥0.002/次 | **¥0 ~ ¥0.5 / 月** |
-| 大模型结构化提取（按需） | 约 20% 复杂语句走模型，~60 次/月 | 混元 Lite/Turbo 约 ¥0.001~0.005/次 | **¥0 ~ ¥1 / 月** |
-| 多模态截图识别 | 每周约 3~5 张，~20 张/月 | 视觉模型按图计费约 ¥0.02~0.05/张 | **¥0.4 ~ ¥1 / 月** |
-| **合计** | **2 位长期活跃用户** | — | **约 ¥0.4 ~ ¥22.4 / 月**（规则+WechatSI 模式下核心 AI 成本可趋近 **¥0**） |
-
-> 估算依据：按夫妻每人每天 3~5 条记录、80% 以上由本地规则解析与 WechatSI 免费插件处理计算，云函数仅按实际触发计费，无常驻主机费用。
+1. **零成本语音与文字解析（键盘语音兜底 + WechatSI 可选增强）**：
+   - **默认主入口（键盘语音兜底）**：首页醒目一句话输入框与底部抽屉默认引导使用手机键盘自带语音输入（微信键盘/搜狗/讯飞输入法），零插件依赖、零费用、免麦克风授权弹窗。
+   - **可选增强（`WechatSISpeechProvider`）**：动态检测微信免费「同声传译」插件（`requirePlugin('WechatSI')`），开通后自动展示按住说话按钮；未开通时 `TextFallbackSpeechProvider` 静默隐藏录音按钮并引导使用键盘语音，不报错、不依赖腾讯云付费 ASR。
+   - **`parseHealthInput`**：纯规则解析（`parseHealthInputRuleBased`），零外部大模型调用与延迟。
+2. **数据隔离与事务一致性**：
+   - 全部集合设为 `ADMINONLY`，仅通过云函数按 `wxContext.OPENID` 鉴权访问；响应统一映射为不可逆公共 `userId`（`usr_<hash>`）。
+   - `healthRecord`、`family`、`export` 事务全部基于确定性 `_id` + `tx.collection(...).doc(id)` 实现，严格兼容真实 CloudBase 事务 API。
+3. **无排名成就徽章引擎（`shared/calculations/achievements.ts`）**：
+   - 纯确定性计算，基于已有健康记录实时生成 5 项个人徽章与 2 项夫妻陪伴徽章（仅在伴侣授权共享目标/运动时计算双人徽章，不做排名）。
+4. **生产包瘦身与无假数据保证**：
+   - `scripts/sync-shared.mjs` 默认排除 `shared/mock/`，确保合成数据 `seed90Days.ts` 不会进入微信小程序主包。

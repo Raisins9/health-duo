@@ -160,11 +160,22 @@ export function normalizeChineseClockTime(
 
   let hour = Math.round(h);
   if (period) {
-    if ((period.includes('昨晚') || period.includes('晚上') || period.includes('夜')) && hour === 12) {
-      hour = 0;
-    } else if ((period.includes('晚上') || period.includes('下午') || period.includes('傍晚')) && hour >= 1 && hour < 12) {
+    const isNightBedPeriod =
+      period.includes('昨晚') ||
+      period.includes('前晚') ||
+      period.includes('晚上') ||
+      period.includes('夜');
+    if (isNightBedPeriod) {
+      if (hour === 12) {
+        hour = 0;
+      } else if (hour >= 6 && hour < 12) {
+        // e.g. "昨晚十一点" -> 23:00, "昨晚十点半" -> 22:30, "晚上九点" -> 21:00
+        // Keep 1..5 as post-midnight (e.g. "昨晚一点半睡" -> 01:30)
+        hour += 12;
+      }
+    } else if ((period.includes('下午') || period.includes('傍晚')) && hour >= 1 && hour < 12) {
       hour += 12;
-    } else if (period.includes('凌晨') && hour === 12) {
+    } else if ((period.includes('凌晨') || period.includes('半夜')) && hour === 12) {
       hour = 0;
     } else if (period.includes('早上') && hour === 12) {
       hour = 12;

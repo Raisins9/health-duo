@@ -1,4 +1,4 @@
-<view class="tab-bar">
+<view wx:if="{{!hidden}}" class="tab-bar">
   <view class="tab-item {{selected === 0 ? 'active' : ''}}" data-index="0" data-path="/pages/today/index" bindtap="onSwitchTab">
     <text class="tab-icon">◷</text>
     <text class="tab-label">今日</text>
